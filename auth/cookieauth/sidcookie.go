@@ -19,6 +19,11 @@ func (m *Manager) sidCookie(value string, expires time.Time) *http.Cookie {
 	maxAge := int(time.Until(expires).Seconds())
 	if maxAge < 0 {
 		maxAge = -1 // deletion cookie
+	} else if maxAge == 0 {
+		// MaxAge: 0 means "session cookie" (no Max-Age attribute sent), not a
+		// cookie that expires immediately. Clamp live cookies to minimum 1 second.
+		// Reachable only with absurd sub-second AbsoluteTimeout.
+		maxAge = 1
 	}
 	// G124 is correct that SameSite=None is the weakest setting; it is set
 	// deliberately, to match the attributes NewCookieStore already applies
@@ -51,10 +56,18 @@ func (m *Manager) writeSID(w http.ResponseWriter, sessionID string, expires time
 
 // clearSID expires the session-identifier cookie.
 func (m *Manager) clearSID(w http.ResponseWriter) {
-	//nolint:gosec // G124: the cookie is built by sidCookie, which sets all three attributes; gosec does not follow the helper
-	c := m.sidCookie("", time.Unix(1, 0))
-	c.MaxAge = -1
-	http.SetCookie(w, c)
+	//nolint:gosec // G124: SameSite=None is deliberate parity with NewCookieStore; see TODO.md
+	http.SetCookie(w, &http.Cookie{
+		Name:     m.cookieName,
+		Value:    "",
+		Path:     "/",
+		Domain:   "",
+		Expires:  time.Unix(1, 0),
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteNoneMode,
+	})
 }
 
 // readSID returns the session identifier the client presented. An absent or
