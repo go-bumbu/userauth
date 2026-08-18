@@ -303,6 +303,34 @@ func Run(t *testing.T, newStore func(t *testing.T) user.Store) {
 		}
 	})
 
+	t.Run("list leaves groups out", func(t *testing.T) {
+		// a SQL store must not run a query per row for a field the service drops
+		// when it maps to userauth.User; both implementations agree on that
+		s := newStore(t)
+		in := rec("id-1", "alice")
+		in.Groups = []string{"admins"}
+		if err := s.Insert(in); err != nil {
+			t.Fatalf("Insert: %v", err)
+		}
+		page, err := s.List(10, 0)
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		if len(page.Records) != 1 {
+			t.Fatalf("List returned %d records, want 1", len(page.Records))
+		}
+		if len(page.Records[0].Groups) != 0 {
+			t.Errorf("listed record carries Groups %v, want none", page.Records[0].Groups)
+		}
+	})
+
+	t.Run("setting groups for an unknown user reports ErrUserNotFound", func(t *testing.T) {
+		s := newStore(t)
+		if err := s.SetGroups("nobody", []string{"admins"}); !errors.Is(err, userauth.ErrUserNotFound) {
+			t.Errorf("SetGroups: err = %v, want userauth.ErrUserNotFound", err)
+		}
+	})
+
 	t.Run("groups of an unknown user are empty, not an error", func(t *testing.T) {
 		s := newStore(t)
 		groups, err := s.Groups("nobody")

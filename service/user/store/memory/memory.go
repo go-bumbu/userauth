@@ -123,7 +123,11 @@ func (s *Store) List(limit, offset int) (user.Page, error) {
 
 	ordered := make([]user.Record, 0, len(s.users))
 	for _, rec := range s.users {
-		ordered = append(ordered, copyRecord(rec))
+		listed := copyRecord(rec)
+		// the contract leaves Groups out of a listing, so that a SQL store does
+		// not have to run a query per row for a field the service drops anyway
+		listed.Groups = nil
+		ordered = append(ordered, listed)
 	}
 	sortByLoginID(ordered)
 

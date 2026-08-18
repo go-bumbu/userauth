@@ -97,6 +97,9 @@ type Store interface {
 
 	// List returns one page ordered by login ID ascending, plus the total. The
 	// service has already resolved limit and offset to concrete values.
+	//
+	// Records carry no Groups: the service maps them to userauth.User, which has
+	// none, so a store must not pay a query per row for a field nobody reads.
 	List(limit, offset int) (Page, error)
 
 	// Count returns the number of stored users.
@@ -108,7 +111,9 @@ type Store interface {
 	// resolved the user by the time they ask.
 	Groups(id string) ([]string, error)
 	// SetGroups replaces every membership; an empty slice removes them all. The
-	// input is already deduplicated and sorted.
+	// input is already deduplicated and sorted. It returns
+	// userauth.ErrUserNotFound for an unknown user: memberships written for an ID
+	// nobody holds are rows no cascade can ever reach.
 	SetGroups(id string, groups []string) error
 }
 
