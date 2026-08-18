@@ -6,6 +6,7 @@ import (
 	"net/mail"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // UsernameFormat is the policy for allowed login identifier format (e.g. email-only or plain).
@@ -146,3 +147,19 @@ var ErrUserNotFound = errors.New("user not found")
 
 // ErrUserDisabled is thrown when a user is not enabled
 var ErrUserDisabled = errors.New("user is not enabled")
+
+// Session is a server-side session record as consumers see it, returned by a
+// session registry and by auth/cookieauth. The ID is safe to render and to log:
+// it is the digest of the session identifier, not the value in the cookie.
+//
+// It lives in the root because auth/cookieauth and service/session both need it
+// and neither may import the other.
+type Session struct {
+	ID                string
+	UserID            string
+	CreatedAt         time.Time
+	LastSeenAt        time.Time
+	IdleExpiresAt     time.Time // moves forward on activity when Renew is set
+	AbsoluteExpiresAt time.Time // never moves; forces re-login
+	Renew             bool
+}
