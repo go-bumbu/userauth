@@ -60,13 +60,13 @@ instead of having severeal user implementaitons, use one with several storage an
   `password.HashSetter` became `password.HashUpgrader` (breaking: consumers wiring
   `password.Opts.Rehash` to their own type rename that type's `SetPasswordHash` to
   `UpgradePasswordHash`; anyone wiring it to `*user.Service` compiles unchanged).
-  `cookieauth.Cfg` gained a mutually-exclusive `Registry` and now rejects a
-  `Store`-plus-keys combination and a `Registry`-plus-window-fields combination
-  (breaking for anyone who was passing keys it silently ignored). The new
-  `user_sessions` table is created by `AutoMigrate`; no data to migrate because no
-  previous version stored sessions server-side. Switching from stateless to
-  registry flavour invalidates all sessions in flight (forced re-login). See
-  `docs/agents/migration-service-session.md`.
+  `cookieauth.Cfg` gained new fields `Registry`, `HashKey`, `BlockKey` and now
+  validates that `Registry` is not combined with `Store`-plus-keys or with
+  window fields (no existing wiring is affected — the new fields did not exist
+  at the branch point). The new `user_sessions` table is created by `AutoMigrate`;
+  no data to migrate because no previous version stored sessions server-side.
+  Switching from stateless to registry flavour invalidates all sessions in flight
+  (forced re-login). See `docs/agents/migration-service-session.md`.
 - Next release must be a minor bump (pre-1.0) with **all three** migration notes
   in the release body.
 
@@ -102,8 +102,12 @@ Items identified during a full architecture review of the library.
 - [ ] **Session cookies use SameSite=None**
   Both the registry flavour's session-identifier cookie (`auth/cookieauth/sidcookie.go:28`) and `NewCookieStore`
   (`auth/cookieauth/cookiestore.go:42`) set `SameSite=None`, the weakest setting: the cookie is sent with cross-site requests.
-  Chosen for maximum compatibility, but a consumer serving a single-origin app wants `Lax`. Tightening it is a
-  change to both flavours together — they must behave identically in a browser.
+  **This branch raised the stakes:** the library now ships endpoints where a session cookie authorizes session
+  revocation (`demo/examples/profile/profile.go` routes a bodyless POST to `sessionsRevokeOthers`), and the library
+  ships no CSRF protection (see *No CSRF protection* above). With `SameSite=None`, any site can cause a victim's
+  browser to log them out of every device — a new capability, not a pre-existing one. This exposure applies to both
+  flavours. The intent is to move both to `Lax` in the next minor. The `//nolint:gosec` suppressions stay as-is
+  until that decision is made — the choice not to change cookie behaviour inside this branch stands.
 
 ### Error Handling
 
@@ -241,7 +245,7 @@ verification and rehash-on-login; nothing else in the library picks a cost. Desi
 - **Still open, and it belongs to #4 phase 3:** `userdb.Create` hashes for itself at
   `Opts.BcryptDifficulty`, so it is the one site left that both hashes and stores.
   The store stops seeing plaintext when `service/user` takes over the lifecycle —
-  `password.HashSetter` and the user side's `Hasher` are the seam, and neither
+  `password.HashUpgrader` and the user side's `Hasher` are the seam, and neither
   package imports the other.
 
 ### 3. ~~`service/session` — session registry~~
@@ -314,7 +318,7 @@ Phase 3 delivered:
   hash, and the thing that implements `userauth.UserRegistrar`. The service itself
   rejects a plaintext password (`ErrPlaintextPassword`), so nothing in it picks a
   cost. The two services never import each other: `Hasher` and
-  `password.HashSetter` are declared at their consumers.
+  `password.HashUpgrader` are declared at their consumers.
 - **`flow/emailchange`** took over `user_pending_email_changes` — contract, memory
   and GORM stores, conformance suite, sentinel errors. The *engine* is still open;
   see *Belongs in a flow* below.

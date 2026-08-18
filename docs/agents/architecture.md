@@ -430,6 +430,16 @@ failures are joined, logged at warn, and returned wrapped in
 is revoked too, not spared: the hook has only a user ID, and rotating the session
 on a credential change is the right behaviour anyway.
 
+Other credential-adjacent paths that deliberately do **not** fire the hook:
+- **`totp.Disable`** — a 2FA change is not a credential change; the password
+  still works.
+- **`recoverycodes.Issue` / `Clear`** — same reasoning.
+- **`pat.Mint`** — PATs have their own revocation surface and do not affect
+  sessions.
+- **`flow/emailchange`, `user.SetPrimaryEmail`, `flow/register`** — an email
+  change does not invalidate the session of the person making it, and
+  registration has no prior session to revoke.
+
 `preset.Opts.Session` wires it; `preset.Full` registers the service in both
 `OnDelete` and `OnCredentialChange`, so a `preset` consumer gets correct
 invalidation without knowing the registry exists.

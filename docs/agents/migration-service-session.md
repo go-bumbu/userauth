@@ -50,40 +50,24 @@ The method body is identical; only the name and the intent are different.
 
 ## Breaking change 2: `cookieauth.New` rejects invalid configurations
 
-**`Cfg` with a `Store` and keys** — previously accepted; the keys were ignored.
-Now an error. The stateless flavour's keys belong to its `Store`
-(`sessions.NewCookieStore(hashKey, blockKey)` or `NewFsStore`); passing them
-again to `cookieauth.New` was always a mistake.
+This change validates new fields added by this branch. **No existing wiring is
+affected** — `HashKey`, `BlockKey` and `Registry` are all new fields; at the
+branch point `Cfg` had only `Store`, `SessionDur`, `AllowRenew`, `MaxSessionDur`,
+`MinWriteSpace`, `CookieName`, `Logger`.
+
+**`Cfg` with a `Registry` and any window field** — the windows belong to
+`session.Opts` in the registry flavour, not to `cookieauth.Cfg`. Setting them in
+both places is a construction error:
 
 ```go
-// Before (compiled but did the wrong thing)
-store := sessions.NewCookieStore(hashKey, blockKey)
-mgr, _ := cookieauth.New(cookieauth.Cfg{
-    Store:    store,
-    HashKey:  hashKey,   // ignored
-    BlockKey: blockKey,  // ignored
-})
-
-// After (drop the keys)
-store := sessions.NewCookieStore(hashKey, blockKey)
-mgr, _ := cookieauth.New(cookieauth.Cfg{
-    Store: store,
-})
-```
-
-**`Cfg` with a `Registry` and any window field** — previously accepted; the
-window fields were ignored. Now an error. Those windows are `session.Opts` in
-the registry flavour:
-
-```go
-// Before (compiled but did the wrong thing)
+// This would set windows in two places — rejected
 mgr, _ := cookieauth.New(cookieauth.Cfg{
     Registry:      sessionSvc,
-    SessionDur:    2 * time.Hour,   // ignored
-    MaxSessionDur: 48 * time.Hour,  // ignored
+    SessionDur:    2 * time.Hour,   // belongs to session.Opts
+    MaxSessionDur: 48 * time.Hour,  // belongs to session.Opts
 })
 
-// After — the windows belong to the service
+// Correct — the windows belong to the service
 sessionSvc, _ := session.NewService(store, session.Opts{
     IdleTimeout:     2 * time.Hour,
     AbsoluteTimeout: 48 * time.Hour,
@@ -94,7 +78,25 @@ mgr, _ := cookieauth.New(cookieauth.Cfg{
 })
 ```
 
-Both were always wrong wirings; the errors make them visible instead of silent.
+**`Cfg` with a `Store` and keys** — the stateless flavour's keys belong to its
+`Store` (`sessions.NewCookieStore(hashKey, blockKey)`); `HashKey` and `BlockKey`
+are registry-flavour fields and are rejected when combined with `Store`:
+
+```go
+// This would pass keys to both Store and Cfg — rejected
+store := sessions.NewCookieStore(hashKey, blockKey)
+mgr, _ := cookieauth.New(cookieauth.Cfg{
+    Store:    store,
+    HashKey:  hashKey,   // belongs to NewCookieStore
+    BlockKey: blockKey,  // belongs to NewCookieStore
+})
+
+// Correct — keys go to NewCookieStore only
+store := sessions.NewCookieStore(hashKey, blockKey)
+mgr, _ := cookieauth.New(cookieauth.Cfg{
+    Store: store,
+})
+```
 
 ## Opting into the registry: wiring change and forced re-login
 
@@ -137,6 +139,12 @@ mgr, _ := cookieauth.New(cookieauth.Cfg{
 })
 ```
 
+**Note:** `securecookie.New` defaults its `maxAge` to 30 days, so an
+`AbsoluteTimeout` longer than that means cookies silently stop decoding at day
+30. This is a `gorilla/securecookie` ceiling, not a library one; pass an explicit
+`maxAge` to `securecookie.New` when constructing the keys if sessions must live
+longer. See `auth/cookieauth/sidcookie.go:9`.
+
 **Register the service in the delete cascade and credential-change hook**:
 
 ```go
@@ -177,7 +185,7 @@ mark "this device", and `RevokeAllExcept` takes it to implement "log out my
 other devices".
 
 ```go
-userData := cookieauth.CtxGetUserData(r)
+userData, err := cookieauth.CtxGetUserData(r)
 // userData.SessionID is "" (stateless) or a hex digest (registry)
 ```
 
@@ -200,6 +208,16 @@ No migration: existing code that ignores it continues to work.
   `LoginUser` again after `SetPasswordHash` to issue a fresh session — see
   `demo/examples/profile/profile.go:241`. This is session rotation on a
   credential change, which is the right behaviour.
+- **`Manager.Get` now returns an error in the registry flavour.** It is exported
+  and documented; a consumer calling it gets a runtime error with no compile-time
+  signal, because the stateless flavour still works. The registry seam is
+  `Create` / `Access` / `Destroy`; `Get` is the stateless-flavour method that
+  returns a `*sessions.Session`.
+- **`GetSessData` acquires a side effect in the registry flavour:** it routes
+  through `Access`, which renews the idle deadline and writes last-seen. In the
+  stateless flavour it is a pure read. So a health-check or admin handler that
+  peeks at session data keeps that session alive indefinitely. This is noted in
+  the method's doc comment.
 
 ## Registry methods for self-service session management
 
