@@ -26,9 +26,17 @@ flow/                    engines: multi-step flows that establish credentials
   login/                 login engine (handlers/, attemptstore/{memory,cookie,db})
   register/              registration engine (handlers/, pendingstore/{memory,cookie,db},
                          invite/{memory,db})
-userstore/               user persistence: adapters for the root user interfaces
-  staticusers/  userdb/    userdb owns users, groups and pending email changes only
-    userdb/preset/         one-call bundle of every GORM store, with the delete cascade
+userstore/staticusers/   read-only user store from YAML/JSON; no lifecycle, no service
+service/user/            identity lifecycle: login-ID format, UUID minting, defaultEnabled,
+  store/{memory,db}/       Bootstrap, list caps, delete cascade, Registrar
+  storetest/               db owns user_models + user_groups
+service/password/        password policy and crypto: cost, Hash, ValidatePassword,
+                         Verify, rehash-on-login. No store — a password is a field
+                         of a user
+flow/emailchange/        pending email change store (the engine is still missing)
+  store/{memory,db}/
+preset/                  one-call bundle of every GORM store plus the user and
+                         password services, with the delete cascade wired
 service/secondfactor/    composes SecondFactorProvider from per-factor availability;
   store/{memory,db}/       Flags store for factors that are a user preference
 service/totp/            authenticator-app service
@@ -41,9 +49,6 @@ service/verificationcode/  shared one-time-code service
   store/{memory,db}/       db is one instance per channel over one table
 service/throttle/        brute-force backoff policy: Backoff + Store, consumed by the
   store/{memory,db}/       login engine (verifier throttle, guard, resend limit) and basicauth
-service/password/        password policy and crypto: cost, Hash, ValidatePassword,
-                         Verify, rehash-on-login. No store — a password is a field
-                         of a user
 service/cipher/          Secret interface + single-key AESGCM, shared by pat and totp
 internal/hashutil/       crypto plumbing (bcrypt, SHA-256, AES-GCM) — not public API
 demo/                    consumer of the library; never imported by it
@@ -220,18 +225,21 @@ root package in the 2026-08-03 restructure): `Service`, `CodeStore`,
 | Store | Package | Implements | Storage |
 |---|---|---|---|
 | Static users | `userstore/staticusers` | `UserGetter`, `TOTPGetter` (wrap in `totp.FromGetter`), `RecoveryCodeVerifier`, `SecondFactorProvider` | In-memory from YAML/JSON, read-only |
-| DB users | `userstore/userdb` | `UserGetter`, `UserUpdater`, `UserRegistrar`, `List`, `Bootstrap` | GORM; owns `user_models`, `user_groups`, `user_pending_email_changes` |
+| DB users | `service/user` + `service/user/store/db` | `UserGetter`, `UserUpdater` (service), `UserRegistrar` (`user.Registrar`), `List`, `Bootstrap` | GORM; owns `user_models`, `user_groups` |
+| In-memory users | `service/user/store/memory` | the same `user.Store` contract | map; lets a consumer test a lifecycle without SQLite |
 
-Factor and token persistence is **not** in `userdb`: each service ships its own
+Factor and token persistence is **not** in the user store: each service ships its own
 GORM store, and each owns one table plus its migration
 (`service/totp/store/db` → `user_totp`, `service/recoverycodes/store/db` →
 `user_recovery_codes`, `service/pat/store/db` → `user_pats`,
 `service/verificationcode/store/db` → `user_verification_codes`,
-`service/secondfactor/store/db` → `user_second_factor_flags`). A setup that offers
+`service/secondfactor/store/db` → `user_second_factor_flags`,
+`flow/emailchange/store/db` → `user_pending_email_changes`). A setup that offers
 no authenticator factor never creates `user_totp`.
 
-`userdb.Delete` cascades into whatever is registered in `Opts.OnDelete` (the
-`UserPurger` contract), after its own transaction has removed the user row. The
+`user.Service.Delete` cascades into whatever is registered in `Opts.OnDelete` (the
+`user.Purger` contract), after the store's transaction has removed the user row and
+its group memberships. The
 purge is deliberately not atomic — the contract carries no `*gorm.DB` so that a
 purger on any backend can join the cascade, and a failed purge leaks rows in
 satellite tables keyed to the canonical user UUID, which is never reused. A known
@@ -240,22 +248,62 @@ identifier, not the UUID, so `login_throttle` rows survive deletion and are
 inherited by the next account with the same login ID — a new user starts
 throttled with the old one's failure count (availability impact, not
 confidentiality — the inherited state is a failure counter, not a credential).
-`userstore/userdb/preset.Full` wires all of it in one call for consumers who want
-the full feature set.
+`preset.Full` wires all of it in one call — every store plus the user and password
+services — for consumers who want the full feature set.
 
 `AvailableSecondFactors` is no longer a user-store method: compose a
 `secondfactor.Provider` from one `Availability` per factor, so a partial setup
 reports exactly the factors it wired.
 
-The DB store was refactored 2026-06-30
-(`../superpowers/specs/2026-06-30-dbuser-refactor-design.md`): package
-`dbusers`/`DbManager` became `New(db, Opts) (*Store, error)`, the single 550-line
-`db.go` was split per concern (`store.go`, `models.go`, `user.go`, `totp.go`,
-`recovery.go`, `email.go`, `sms.go`, `secondfactor.go`), and paginated
-`List(ListOpts) (ListResult, error)` was added (default limit 50, cap 200,
-ordered by `login_id ASC`, returns `Total`). Note: the spec named the package
-`dbuser`; it has since been renamed again to **`userdb`** — the spec's naming is
-stale, the structure is not.
+## Users: service = policy, store = persistence
+
+Restructured 2026-08-18 (`../superpowers/specs/2026-08-18-service-user-design.md`),
+the last package where policy still lived in a store. `userstore/userdb` is gone;
+migration guide: [migration-service-user.md](migration-service-user.md).
+
+- **`user.Service` owns the identity lifecycle**: the login-ID format (enforced on
+  create *and* on rename), UUIDv7 minting (the caller never supplies an ID — every
+  satellite table keys on it), `Opts.DefaultEnabled`, the list default/cap (50/200),
+  the `Bootstrap` ceremony, and the delete cascade.
+- **`user.Store` is pure persistence**: `Insert`, `InsertIfEmpty`, `Get`,
+  `GetByLogin`, `Update(Patch)`, `Delete`, `List`, `Count`, `Groups`, `SetGroups`.
+  It is the widest store interface in the library because a user record is the one
+  entity with a lifecycle, a secondary key, a partial-update surface, pagination and
+  a satellite table. Two implementations (`store/db`, `store/memory`), both held to
+  `storetest.Run`.
+  - **`Patch` has pointer fields** so two concurrent writes to different fields
+    cannot clobber each other, which a read-modify-write of the whole record would.
+    An all-nil patch is a no-op, not an error.
+  - **`InsertIfEmpty` is the atomic primitive `Bootstrap` is built on.** The
+    ceremony is policy and lives in the service; the atomicity is a transaction and
+    can only live in the store — the same split as
+    `verificationcode.CodeStore.ConsumeCode`. All-or-nothing: a half-seeded store
+    never bootstraps again.
+  - **`ErrLoginIDTaken`** is a distinct error because "username taken" is a
+    conflict a transport renders. The GORM store pre-checks inside its write
+    transaction and maps `gorm.ErrDuplicatedKey` for the race, so
+    `Config{TranslateError: true}` is recommended but not required.
+- **The service never hashes.** `CreateUser` takes an already-hashed password and
+  rejects a plaintext one (`ErrPlaintextPassword`); `user.Registrar{Users,
+  Password}` is the single adapter that turns a plaintext password into a hash, and
+  it is what implements `userauth.UserRegistrar`.
+- **Groups stayed data.** They are identity facts, never policy — what a membership
+  permits is the consuming application's business — so the service only normalizes
+  (dedupe, drop empties, sort) and passes them through. A listing deliberately
+  leaves `Groups` empty: it maps to `userauth.User`, which has none.
+- **`userstore/staticusers` still implements the root interfaces directly**, with no
+  service in front: read-only, no lifecycle. Same asymmetry as `TOTPGetter` +
+  `totp.FromGetter`, and deliberate.
+- **Guard tests** parse each package's own imports: `service/user` must not import
+  `service/password` (the `Hasher`/`HashSetter` seam), and neither may import a
+  factor service. The store-split of 2026-08-18 left that boundary true but
+  unguarded; this is the guard.
+
+Earlier history: the DB store was refactored 2026-06-30
+(`../superpowers/specs/2026-06-30-dbuser-refactor-design.md`) from
+`dbusers`/`DbManager` into a per-concern split with paginated `List`, then narrowed
+to three tables by the modular-store split, then to two here. The specs' naming
+(`dbuser`, `userdb`) is stale; the structure they describe is not.
 
 ## Passwords: service = policy, store = a field
 
@@ -329,14 +377,16 @@ gorilla/sessions.
 - `gorilla/mux`, `gorilla/sessions`, `gorilla/securecookie` — HTTP + sessions
 - `pquerna/otp` — TOTP generation/validation
 - `golang.org/x/crypto` — bcrypt
-- `gorm.io/gorm` + `gorm.io/driver/sqlite` — `userdb`, `flow/login/attemptstore/db`
+- `gorm.io/gorm` + `gorm.io/driver/sqlite` — every `store/db` package, `flow/login/attemptstore/db`
 - `go-bumbu/http` — sibling module, **local `replace ../http` directive** in go.mod
 
 ## Known debt
 
-The 2026-08-18 modular-store split closed the schema-coupling item. Still open:
-`AttemptStore` leaking HTTP concerns, coarse error types, audit hooks, session
-listing/revocation.
+The 2026-08-18 modular-store split closed the schema-coupling item, and
+`service/user` + `service/password` the same day closed the store-owns-policy,
+password-policy and cost-migration items. Still open: `AttemptStore` leaking HTTP
+concerns, coarse error types elsewhere, audit hooks, session listing/revocation,
+and the email-change *engine* (`flow/emailchange` ships only its store).
 
 TODO.md carries the full 2026-04-03 architecture review. Check it before adding
 a capability — the gap may already be catalogued with a chosen direction.

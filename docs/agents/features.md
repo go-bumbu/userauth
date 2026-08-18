@@ -29,7 +29,7 @@ check here and in TODO.md — several gaps are known and have a chosen direction
 | Registration engine | Implemented | `register.Flow` — pluggable checks, pending stores, single creation point |
 | Email verification | Implemented | `register.EmailCheck` over `VerificationCodeService` + `Deliverer` |
 | Invite codes | Implemented | `flow/register/invite` (issue/list/revoke/consume, multi-use, expiry, email binding) + `register.InviteCheck` |
-| Password policy hook | Implemented | `register.PasswordValidator` (registration only; `userdb.Create` is unhooked) |
+| Password policy hook | Implemented | `password.Service.ValidatePassword` (`MinLength` + `Validators`), consumed by `register.Flow.Password` and by any caller before `Hash` |
 | JSON API registration | Implemented | `register/handlers.JSON` — register/verify/request-code; preset `New(Cfg)` |
 | Form-based registration | DIY by design | caller-owned transport over `Flow.Start`/`Flow.VerifyCheck`; pattern in `demo/examples/register.go` |
 | Pending stores | Implemented | `register/pendingstore/{memory,cookie,db}` |
@@ -51,19 +51,20 @@ see `demo/examples/profile/totp.go` for the four-handler pattern.
 `SecondFactorProvider.AvailableSecondFactors` feeds the `SecondFactorAfter`
 policy: it reports which of totp/email/sms a user has enabled. `staticusers`
 implements it directly; compose a `secondfactor.Provider` from the satellite
-stores for the full setup (or use `userstore/userdb/preset.Full`).
+stores for the full setup (or use `preset.Full`).
 
-## User stores (`userstore/`)
+## Users (`service/user/`, `userstore/staticusers/`)
 
 | Feature | Status | Notes |
 |---|---|---|
 | Static users (YAML/JSON) | Implemented | `staticusers` — read-only, no registration |
-| DB users (GORM) | Implemented | `userdb` — user CRUD (`UserGetter`, `UserUpdater`, `UserRegistrar`), paginated `List`, `Bootstrap`. Factor persistence lives in `service/totp/store/db`, `service/recoverycodes/store/db`, `service/verificationcode/store/db`, `service/secondfactor/store/db` |
-| User registration | Implemented | `UserRegistrar`; `userdb.Create` enforces username format, hashing at the store's `BcryptDifficulty` (moves to `service/user` + `service/password` with item #4 phase 3) |
+| DB users (GORM) | Implemented | `service/user` + `service/user/store/db` — lifecycle (`UserGetter`, `UserUpdater`, `user.Registrar` for `UserRegistrar`), paginated `List`, `Bootstrap`, delete cascade. Owns `user_models` + `user_groups`; factor persistence lives in each service's own `store/db` |
+| In-memory users | Implemented | `service/user/store/memory` — the same `user.Store` contract, so a consumer can test a lifecycle without SQLite |
+| User registration | Implemented | `user.Registrar` implements `UserRegistrar`: it hashes through `service/password` and delegates to `service/user`, which enforces the username format. The store never sees a plaintext password |
 | Password policy | Implemented | `service/password` — `Opts.MinLength` (characters) + `Opts.Validators` for breach lists and the like; `register.Flow.Password` and the profile example render the message |
 | bcrypt cost migration | Implemented | `service/password` re-hashes on a successful `Verify` when the stored hash is cheaper than `Opts.Cost`, writing through `Opts.Rehash`; only ever raises the cost, and a failed write never fails the login |
-| Username format policy | Implemented | `UsernameFormat` (any/email/plain), `ValidateLoginID`, enforced at registration |
-| Pending email change | Implemented | `userdb`: `StorePendingEmailChange` / `ConsumePendingEmailChange` (code-confirmed address change; caller hashes the code) |
+| Username format policy | Implemented | `UsernameFormat` (any/email/plain), `ValidateLoginID`, enforced by `service/user` on create **and** on `SetLoginID` |
+| Pending email change | Store only | `flow/emailchange` — `Store.Set`/`Get`/`Consume` over `user_pending_email_changes` (caller hashes the code), with memory and GORM implementations. The request → verify → apply **engine is not implemented** |
 
 ## Verification codes and delivery
 

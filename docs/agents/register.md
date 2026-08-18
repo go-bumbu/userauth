@@ -130,7 +130,7 @@ Response: {done:true} | {done:false, next:["email"]}
 what is non-nil (`Codes`+`Deliver` → email verification, `Invites` → invite
 gating, neither → open registration). It stays free of userdb/GORM imports —
 the caller adapts their store to `UserCreator` (see `demo/examples/register.go`
-`userdbCreator`: ~6 lines over `userdb.CreateUserWithHashedPassword`).
+`userCreator`: ~6 lines over `user.Service.CreateUser` with a `Draft.PasswordHash`).
 
 Form-based registration is deliberately DIY: callers own form
 parsing/rendering and call `Flow.Start` / `Flow.VerifyCheck` directly
