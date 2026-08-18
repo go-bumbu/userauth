@@ -12,6 +12,8 @@ import (
 )
 
 // Run exercises the emailchange.Store contract against a fresh store per subtest.
+//
+//nolint:gocyclo // Conformance suite with one subtest per contract clause
 func Run(t *testing.T, newStore func(t *testing.T) emailchange.Store) {
 	t.Helper()
 

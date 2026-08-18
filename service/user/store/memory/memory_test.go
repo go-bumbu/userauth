@@ -1,6 +1,7 @@
 package memory_test
 
 import (
+	"strconv"
 	"sync"
 	"testing"
 
@@ -29,9 +30,10 @@ func TestConcurrentInsertIfEmptySeedsOnce(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
+			suffix := strconv.Itoa(i)
 			seeded[i], errs[i] = s.InsertIfEmpty([]user.Record{{
-				ID:      "id-" + string(rune('a'+i)),
-				LoginID: "admin-" + string(rune('a'+i)),
+				ID:      "id-" + suffix,
+				LoginID: "admin-" + suffix,
 				HashPw:  "$2a$04$hash",
 				Enabled: true,
 			}})

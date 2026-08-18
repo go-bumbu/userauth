@@ -11,7 +11,6 @@ import (
 
 	"github.com/go-bumbu/userauth/demo/internal/demotest"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
-	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/mux"
 	"github.com/pquerna/otp/totp"
@@ -140,15 +139,5 @@ func TestAPILoginTOTPSecondFactor(t *testing.T) {
 	}
 	if len(w.Result().Cookies()) == 0 {
 		t.Error("expected a session cookie after the second factor")
-	}
-}
-
-// createUser adds a user the way the demo's own UIs do: through a registrar,
-// which is the one thing that turns a plaintext password into a hash.
-func createUser(t *testing.T, users *user.Service, loginID string) {
-	t.Helper()
-	reg := user.Registrar{Users: users, Password: passwords.New(demotest.Logger(), users)}
-	if err := reg.Create(loginID, "pw"); err != nil {
-		t.Fatalf("create user %s: %v", loginID, err)
 	}
 }
