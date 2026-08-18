@@ -9,7 +9,7 @@ import (
 )
 
 // forbiddenImports are the packages this one must never depend on. service/password
-// is the important one: Hasher and password.HashSetter are declared at their
+// is the important one: Hasher and password.HashUpgrader are declared at their
 // consumers precisely so the two services stay independent, and an import in
 // either direction quietly undoes that. The factor services are listed because the
 // same monolith they were split out of is what this package replaces.

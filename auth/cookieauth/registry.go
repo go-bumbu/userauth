@@ -9,7 +9,7 @@ import "github.com/go-bumbu/userauth"
 //
 // *session.Service satisfies it. The interface is declared here, at the
 // consumer, so this package does not import service/session and the service
-// does not import this one — the same arrangement as password.HashSetter and
+// does not import this one — the same arrangement as password.HashUpgrader and
 // user.Hasher.
 //
 // Listing and revoking are deliberately absent: they cannot be honoured by the

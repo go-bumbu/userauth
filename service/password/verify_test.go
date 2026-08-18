@@ -216,7 +216,7 @@ type fakeSetter struct {
 	err error
 }
 
-func (f *fakeSetter) SetPasswordHash(userID, hash string) error {
+func (f *fakeSetter) UpgradePasswordHash(userID, hash string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.got = append(f.got, write{userID: userID, hash: hash})

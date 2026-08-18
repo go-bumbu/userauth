@@ -333,15 +333,34 @@ func (s *Service) SetName(userID, name string) error {
 	return s.store.Update(userID, Patch{Name: &name})
 }
 
-// SetPasswordHash stores an already-hashed password. It satisfies
-// password.HashSetter, which is how service/password persists a hash it upgraded
-// on login; that interface is declared there, so neither package imports the
-// other.
+// SetPasswordHash stores an already-hashed password as a deliberate credential
+// change — a user changing their password, an admin resetting it, a reset flow
+// completing. It is the event Opts.OnCredentialChange fires on.
+//
+// It is *not* the method service/password's rehash-on-login writes through:
+// that is UpgradePasswordHash, and the distinction matters because a cost
+// upgrade must not sign anybody out.
 //
 // The hash is stored as given. This service never hashes, and it does not
 // validate a password policy either — both belong to service/password, which is
 // the only thing that can produce a value worth passing here.
 func (s *Service) SetPasswordHash(userID, hash string) error {
+	return s.storePasswordHash(userID, hash)
+}
+
+// UpgradePasswordHash replaces a stored hash with a stronger one for the same
+// password. It satisfies password.HashUpgrader, which is how service/password
+// persists a hash it upgraded on login; that interface is declared there, so
+// neither package imports the other.
+//
+// It deliberately fires no credential-change hook: the password did not change,
+// only its cost, and treating the two alike would sign every user out on the
+// login that migrates them.
+func (s *Service) UpgradePasswordHash(userID, hash string) error {
+	return s.storePasswordHash(userID, hash)
+}
+
+func (s *Service) storePasswordHash(userID, hash string) error {
 	if hash == "" {
 		return errors.New("user: password hash cannot be empty")
 	}

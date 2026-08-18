@@ -19,7 +19,7 @@ const Cost = bcrypt.MinCost
 // New builds the password service. rehash may be nil for read-only user stores
 // (the static-user examples); pass the user store where accounts can be updated,
 // and a login with a hash weaker than Cost upgrades it in place.
-func New(log *slog.Logger, rehash password.HashSetter) *password.Service {
+func New(log *slog.Logger, rehash password.HashUpgrader) *password.Service {
 	svc, err := password.NewService(password.Opts{
 		Cost:   Cost,
 		Rehash: rehash,

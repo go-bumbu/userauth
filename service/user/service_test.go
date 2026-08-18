@@ -33,6 +33,16 @@ func newService(t *testing.T, opts user.Opts) (*user.Service, *memory.Store) {
 	return svc, store
 }
 
+// mustUser creates an enabled-or-not user and returns its canonical ID.
+func mustUser(t *testing.T, svc *user.Service, loginID string) string {
+	t.Helper()
+	created, err := svc.CreateUser(user.Draft{LoginID: loginID, PasswordHash: hashOf(t, "pw")})
+	if err != nil {
+		t.Fatalf("CreateUser(%q): %v", loginID, err)
+	}
+	return created.ID
+}
+
 func TestNewService(t *testing.T) {
 	t.Run("a store is required", func(t *testing.T) {
 		if _, err := user.NewService(nil, user.Opts{}); err == nil {
@@ -468,6 +478,42 @@ func TestSetPasswordHashSatisfiesTheRehashSeam(t *testing.T) {
 	}
 	if err := setter.SetPasswordHash(created.ID, ""); err == nil {
 		t.Error("SetPasswordHash with an empty value: want an error, got nil")
+	}
+}
+
+// TestUpgradePasswordHashStoresTheHash pins the distinction Task 8's hook
+// depends on: UpgradePasswordHash stores a hash exactly as SetPasswordHash
+// does, and is the method service/password's rehash-on-login writes through, so
+// a cost migration is never mistaken for a credential change.
+func TestUpgradePasswordHashStoresTheHash(t *testing.T) {
+	svc, _ := newService(t, user.Opts{})
+	id := mustUser(t, svc, "someone")
+
+	hash := hashOf(t, "a-new-password")
+	if err := svc.UpgradePasswordHash(id, hash); err != nil {
+		t.Fatalf("UpgradePasswordHash: %v", err)
+	}
+	got, err := svc.GetUser(id)
+	if err != nil {
+		t.Fatalf("GetUser: %v", err)
+	}
+	if got.HashPw != hash {
+		t.Errorf("hash was not stored: %q", got.HashPw)
+	}
+}
+
+func TestUpgradePasswordHashRejectsRubbish(t *testing.T) {
+	svc, _ := newService(t, user.Opts{})
+	id := mustUser(t, svc, "someone")
+	for _, tc := range []struct{ name, hash string }{
+		{"empty", ""},
+		{"not a hash", "hunter2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := svc.UpgradePasswordHash(id, tc.hash); err == nil {
+				t.Error("want an error")
+			}
+		})
 	}
 }
 

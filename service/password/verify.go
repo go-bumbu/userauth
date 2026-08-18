@@ -19,12 +19,19 @@ import (
 // way to find out which of the two their users were hitting.
 var ErrUnusableHash = fmt.Errorf("password: stored hash cannot be checked: %w", userauth.ErrUnknownAlgorithm)
 
-// HashSetter persists a password hash for a user. This service uses it for one
-// purpose only: replacing a hash it has just verified with a stronger one.
-// *user.Service satisfies it; it is declared here, at the consumer, so that
-// service/user and service/password never import each other.
-type HashSetter interface {
-	SetPasswordHash(userID, hash string) error
+// HashUpgrader replaces a user's stored password hash with a stronger one for
+// the same password. This service uses it for exactly one purpose: upgrading a
+// hash it has just verified.
+//
+// It is deliberately not named for storing a password. *user.Service satisfies
+// it with UpgradePasswordHash, which fires no credential-change hook — a cost
+// migration is not a password change, and wiring this to the method that is one
+// would sign every user out on the login that upgrades them.
+//
+// It is declared here, at the consumer, so that service/user and
+// service/password never import each other.
+type HashUpgrader interface {
+	UpgradePasswordHash(userID, hash string) error
 }
 
 // Verify reports whether plaintext matches the user's stored hash, and upgrades
@@ -87,7 +94,7 @@ func (s *Service) upgrade(user userauth.User, plaintext string) {
 			"user", user.ID, "stored_cost", cost, "configured_cost", s.cost, "error", err)
 		return
 	}
-	if err := s.rehash.SetPasswordHash(user.ID, hashed); err != nil {
+	if err := s.rehash.UpgradePasswordHash(user.ID, hashed); err != nil {
 		s.logger.Warn("password: could not store the upgraded password hash",
 			"user", user.ID, "stored_cost", cost, "configured_cost", s.cost, "error", err)
 		return
