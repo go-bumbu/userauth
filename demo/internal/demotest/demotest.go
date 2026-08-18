@@ -15,6 +15,7 @@ import (
 	"github.com/go-bumbu/userauth/demo/web"
 	"github.com/go-bumbu/userauth/preset"
 	"github.com/go-bumbu/userauth/service/password"
+	"github.com/go-bumbu/userauth/service/session"
 	"github.com/go-bumbu/userauth/service/user"
 	usermemory "github.com/go-bumbu/userauth/service/user/store/memory"
 	"gorm.io/driver/sqlite"
@@ -58,6 +59,9 @@ func NewStores() (preset.Stores, error) {
 	s, err := preset.Full(db, preset.Opts{
 		Cost:           passwords.Cost,
 		DefaultEnabled: true,
+		Session: session.Opts{
+			AllowRenew: true,
+		},
 	})
 	if err != nil {
 		return preset.Stores{}, fmt.Errorf("create db stores: %w", err)

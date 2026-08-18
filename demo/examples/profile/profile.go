@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
@@ -23,6 +22,7 @@ import (
 	"github.com/go-bumbu/userauth/preset"
 	"github.com/go-bumbu/userauth/service/password"
 	patsvc "github.com/go-bumbu/userauth/service/pat"
+	"github.com/go-bumbu/userauth/service/session"
 	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/mux"
 	"github.com/gorilla/securecookie"
@@ -30,14 +30,15 @@ import (
 
 // app holds the dependencies shared by the profile handlers.
 type app struct {
-	log     *slog.Logger
-	users   *user.Service
-	pw      *password.Service
-	mfa     mfa.Services
-	rnd     *web.Renderer
-	sessMgr *cookieauth.Manager
-	flow    *login.Flow
-	pats    *patsvc.Service
+	log      *slog.Logger
+	users    *user.Service
+	pw       *password.Service
+	mfa      mfa.Services
+	rnd      *web.Renderer
+	sessMgr  *cookieauth.Manager
+	flow     *login.Flow
+	pats     *patsvc.Service
+	sessions *session.Service
 }
 
 // New demonstrates an authenticated self-service area backed by the given GORM
@@ -45,18 +46,12 @@ type app struct {
 // recovery codes, plus password, email, and two-factor management.
 func New(log *slog.Logger, stores preset.Stores, mfaSvc mfa.Services, rnd *web.Renderer) http.Handler {
 	users := stores.Users
-	sesStore, err := cookieauth.NewCookieStore(securecookie.GenerateRandomKey(64), securecookie.GenerateRandomKey(32))
-	if err != nil {
-		panic(fmt.Errorf("profile: error instantiating cookie store: %v", err))
-	}
 	sessMgr, err := cookieauth.New(cookieauth.Cfg{
-		Store:         sesStore,
-		CookieName:    "_profile_auth",
-		AllowRenew:    true,
-		SessionDur:    0,
-		MaxSessionDur: 0,
-		MinWriteSpace: 120 * time.Second,
-		Logger:        log,
+		Registry:   stores.Sessions,
+		CookieName: "_profile_auth",
+		HashKey:    securecookie.GenerateRandomKey(64),
+		BlockKey:   securecookie.GenerateRandomKey(32),
+		Logger:     log,
 	})
 	if err != nil {
 		panic("profile: error instantiating session manager")
@@ -91,12 +86,13 @@ func New(log *slog.Logger, stores preset.Stores, mfaSvc mfa.Services, rnd *web.R
 	pw := stores.Passwords
 
 	a := &app{
-		log:     log,
-		users:   users,
-		pw:      pw,
-		mfa:     mfaSvc,
-		rnd:     rnd,
-		sessMgr: sessMgr,
+		log:      log,
+		users:    users,
+		pw:       pw,
+		mfa:      mfaSvc,
+		rnd:      rnd,
+		sessMgr:  sessMgr,
+		sessions: stores.Sessions,
 		flow: &login.Flow{
 			Users: users,
 			Methods: []login.Method{
@@ -129,6 +125,9 @@ func New(log *slog.Logger, stores preset.Stores, mfaSvc mfa.Services, rnd *web.R
 	r.Path("/pat").Methods(http.MethodGet).Handler(a.requireAuth(http.HandlerFunc(a.patView)))
 	r.Path("/pat/create").Methods(http.MethodPost).Handler(a.requireAuth(http.HandlerFunc(a.patCreate)))
 	r.Path("/pat/revoke").Methods(http.MethodPost).Handler(a.requireAuth(http.HandlerFunc(a.patRevoke)))
+	r.Path("/sessions").Methods(http.MethodGet).Handler(a.requireAuth(http.HandlerFunc(a.sessionsView)))
+	r.Path("/sessions/revoke").Methods(http.MethodPost).Handler(a.requireAuth(http.HandlerFunc(a.sessionsRevoke)))
+	r.Path("/sessions/revoke-others").Methods(http.MethodPost).Handler(a.requireAuth(http.HandlerFunc(a.sessionsRevokeOthers)))
 	// JSON API for the same operations, e.g. for curl; same session auth
 	patAPI := handlers.New(handlers.Cfg{Service: pats, Logger: log})
 	r.Path("/pat/api").Methods(http.MethodPost).Handler(a.requireAuth(patAPI.CreateHandler()))
@@ -235,6 +234,13 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request) {
 	if err := a.users.SetPasswordHash(ud.UserId, hashed); err != nil {
 		a.viewWithMsg(w, r, "", "Could not update password: "+err.Error())
 		return
+	}
+	// SetPasswordHash revoked every session of this user, this one included.
+	// Issuing a fresh one is session rotation on a credential change, which is
+	// the behaviour you want: the other devices stay signed out.
+	if err := a.sessMgr.LoginUser(r, w, ud.UserId, true); err != nil {
+		a.log.Warn("profile: could not rotate the session after a password change",
+			"user", ud.UserId, "error", err)
 	}
 	a.viewWithMsg(w, r, "Password updated successfully.", "")
 }
