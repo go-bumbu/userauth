@@ -16,15 +16,14 @@ import (
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
-	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/web"
 	"github.com/go-bumbu/userauth/flow/login"
 	flowmemory "github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
 	"github.com/go-bumbu/userauth/flow/pat/handlers"
-	patsvc "github.com/go-bumbu/userauth/service/pat"
+	"github.com/go-bumbu/userauth/preset"
 	"github.com/go-bumbu/userauth/service/password"
-	"github.com/go-bumbu/userauth/userstore/userdb"
-	"github.com/go-bumbu/userauth/userstore/userdb/preset"
+	patsvc "github.com/go-bumbu/userauth/service/pat"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/mux"
 	"github.com/gorilla/securecookie"
 )
@@ -32,7 +31,7 @@ import (
 // app holds the dependencies shared by the profile handlers.
 type app struct {
 	log     *slog.Logger
-	users   *userdb.Store
+	users   *user.Service
 	pw      *password.Service
 	mfa     mfa.Services
 	rnd     *web.Renderer
@@ -87,9 +86,9 @@ func New(log *slog.Logger, stores preset.Stores, mfaSvc mfa.Services, rnd *web.R
 		panic(fmt.Errorf("profile: error creating PAT service: %v", err))
 	}
 
-	// the user store is writable, so a login with a hash weaker than the
-	// configured cost upgrades it in place
-	pw := passwords.New(log, users)
+	// the bundle already wired this service to write upgraded hashes back through
+	// the identity service, so a login with a weak hash strengthens it in place
+	pw := stores.Passwords
 
 	a := &app{
 		log:     log,

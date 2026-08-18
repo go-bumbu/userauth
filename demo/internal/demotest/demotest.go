@@ -11,9 +11,12 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/web"
-	"github.com/go-bumbu/userauth/userstore/userdb"
-	"github.com/go-bumbu/userauth/userstore/userdb/preset"
+	"github.com/go-bumbu/userauth/preset"
+	"github.com/go-bumbu/userauth/service/password"
+	"github.com/go-bumbu/userauth/service/user"
+	usermemory "github.com/go-bumbu/userauth/service/user/store/memory"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -48,31 +51,43 @@ var SeedAccounts = []struct{ ID, Pw string }{
 
 // NewStores returns the full in-memory SQLite setup seeded with SeedAccounts.
 func NewStores() (preset.Stores, error) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{TranslateError: true})
 	if err != nil {
 		return preset.Stores{}, fmt.Errorf("open in-memory sqlite: %w", err)
 	}
-	s, err := preset.Full(db, userdb.Opts{
-		BcryptDifficulty: 4,
-		DefaultEnabled:   true,
+	s, err := preset.Full(db, preset.Opts{
+		Cost:           passwords.Cost,
+		DefaultEnabled: true,
 	})
 	if err != nil {
 		return preset.Stores{}, fmt.Errorf("create db stores: %w", err)
 	}
 	for _, a := range SeedAccounts {
-		if err := s.Users.Create(a.ID, a.Pw); err != nil {
+		if err := s.Registrar.Create(a.ID, a.Pw); err != nil {
 			return preset.Stores{}, fmt.Errorf("seed user %s: %w", a.ID, err)
 		}
 	}
 	return s, nil
 }
 
-// NewUserStore returns only the user store of NewStores, for examples that need
-// nothing else.
-func NewUserStore() (*userdb.Store, error) {
-	s, err := NewStores()
+// NewMemoryUsers returns the identity service over the in-memory user store,
+// seeded with SeedAccounts, plus its registrar. There is no database here: the
+// memory store exists so a lifecycle can be exercised without SQLite, and an
+// example that only manages users has no reason to create eight tables.
+func NewMemoryUsers() (*user.Service, user.Registrar, error) {
+	svc, err := user.NewService(usermemory.New(), user.Opts{DefaultEnabled: true})
 	if err != nil {
-		return nil, err
+		return nil, user.Registrar{}, fmt.Errorf("create user service: %w", err)
 	}
-	return s.Users, nil
+	pw, err := password.NewService(password.Opts{Cost: passwords.Cost, Rehash: svc})
+	if err != nil {
+		return nil, user.Registrar{}, fmt.Errorf("create password service: %w", err)
+	}
+	reg := user.Registrar{Users: svc, Password: pw}
+	for _, a := range SeedAccounts {
+		if err := reg.Create(a.ID, a.Pw); err != nil {
+			return nil, user.Registrar{}, fmt.Errorf("seed user %s: %w", a.ID, err)
+		}
+	}
+	return svc, reg, nil
 }

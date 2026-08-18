@@ -13,7 +13,7 @@ import (
 	"github.com/go-bumbu/userauth/demo/examples/register"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
 	"github.com/go-bumbu/userauth/demo/web"
-	"github.com/go-bumbu/userauth/userstore/userdb/preset"
+	"github.com/go-bumbu/userauth/preset"
 	"github.com/gorilla/mux"
 )
 
@@ -31,10 +31,10 @@ type Cfg struct {
 func New(cfg Cfg) http.Handler {
 	sections := []examples.Section{
 		auth.Section(cfg.Logger, cfg.StaticUsers, cfg.Web),
-		login.Section(cfg.Logger, cfg.StaticUsers, cfg.Stores.Users, cfg.MFA, cfg.Web),
-		register.Section(cfg.Logger, cfg.Stores.Users, cfg.Web),
+		login.Section(cfg.Logger, cfg.StaticUsers, cfg.Stores, cfg.MFA, cfg.Web),
+		register.Section(cfg.Logger, cfg.Stores, cfg.Web),
 		profile.Section(cfg.Logger, cfg.Stores, cfg.MFA, cfg.Web),
-		admin.Section(cfg.Logger, cfg.Stores.Users, cfg.Web),
+		admin.Section(cfg.Logger, cfg.Stores.Users, cfg.Stores.Registrar, cfg.Web),
 	}
 
 	r := mux.NewRouter()

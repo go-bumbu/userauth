@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/go-bumbu/userauth/preset"
 	"github.com/go-bumbu/userauth/service/cipher"
 	"github.com/go-bumbu/userauth/service/recoverycodes"
 	"github.com/go-bumbu/userauth/service/totp"
-	"github.com/go-bumbu/userauth/userstore/userdb/preset"
 )
 
 // Issuer is the name authenticator apps show next to the account.

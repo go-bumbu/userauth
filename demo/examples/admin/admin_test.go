@@ -11,11 +11,11 @@ import (
 )
 
 func TestUserMgmtList(t *testing.T) {
-	users, err := demotest.NewUserStore()
+	users, reg, err := demotest.NewMemoryUsers()
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(demotest.Logger(), users, demotest.Web())
+	handler := New(demotest.Logger(), users, reg, demotest.Web())
 
 	// page 1: first two login IDs (admin, admin@example.com), a Next link, no Prev
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -49,11 +49,11 @@ func TestUserMgmtList(t *testing.T) {
 }
 
 func TestUserMgmtCreate(t *testing.T) {
-	users, err := demotest.NewUserStore()
+	users, reg, err := demotest.NewMemoryUsers()
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(demotest.Logger(), users, demotest.Web())
+	handler := New(demotest.Logger(), users, reg, demotest.Web())
 	form := url.Values{"login": {"uniquecreatetest"}, "password": {"secret"}}
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -68,11 +68,11 @@ func TestUserMgmtCreate(t *testing.T) {
 }
 
 func TestUserMgmtCreateDuplicate(t *testing.T) {
-	users, err := demotest.NewUserStore()
+	users, reg, err := demotest.NewMemoryUsers()
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(demotest.Logger(), users, demotest.Web())
+	handler := New(demotest.Logger(), users, reg, demotest.Web())
 	form := url.Values{"login": {"admin"}, "password": {"admin"}}
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -87,11 +87,11 @@ func TestUserMgmtCreateDuplicate(t *testing.T) {
 }
 
 func TestUserMgmtDisable(t *testing.T) {
-	users, err := demotest.NewUserStore()
+	users, reg, err := demotest.NewMemoryUsers()
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(demotest.Logger(), users, demotest.Web())
+	handler := New(demotest.Logger(), users, reg, demotest.Web())
 	req := httptest.NewRequest(http.MethodPost, "/demo/disable", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
@@ -104,11 +104,11 @@ func TestUserMgmtDisable(t *testing.T) {
 }
 
 func TestUserMgmtEnable(t *testing.T) {
-	users, err := demotest.NewUserStore()
+	users, reg, err := demotest.NewMemoryUsers()
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(demotest.Logger(), users, demotest.Web())
+	handler := New(demotest.Logger(), users, reg, demotest.Web())
 	req := httptest.NewRequest(http.MethodPost, "/demo/enable", nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)

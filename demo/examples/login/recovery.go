@@ -29,7 +29,7 @@ const recoveryBasePath = "/recovery"
 // recoveryStore adds single-use recovery codes to the static user store,
 // implementing userauth.RecoveryCodeVerifier for loginflow.RecoveryMethod.
 // The demo keeps the codes in plaintext so it can display them; a real store
-// keeps only hashes (see userstore/userdb and the profile example).
+// keeps only hashes (see service/recoverycodes and the profile example).
 type recoveryStore struct {
 	staticusers.Users
 	mu    sync.Mutex

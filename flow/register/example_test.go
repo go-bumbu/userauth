@@ -17,7 +17,7 @@ import (
 )
 
 // exampleUsers is an empty user store; a real application would use
-// userstore/userdb, which satisfies userauth.UserGetter.
+// service/user, which satisfies userauth.UserGetter.
 type exampleUsers struct{}
 
 func (exampleUsers) GetUser(string) (userauth.User, error) {
@@ -29,7 +29,7 @@ func (exampleUsers) GetUserByLogin(string) (userauth.User, error) {
 }
 
 // exampleCreator stands in for the final user store write; a real
-// application adapts userdb.Store.CreateUserWithHashedPassword.
+// application adapts user.Service.CreateUser with a Draft.PasswordHash.
 type exampleCreator struct{}
 
 func (exampleCreator) CreateVerifiedUser(u register.NewUser) error {

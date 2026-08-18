@@ -13,13 +13,13 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/demo/internal/deliver"
-	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/web"
 	regflow "github.com/go-bumbu/userauth/flow/register"
 	pendingmemory "github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
+	"github.com/go-bumbu/userauth/preset"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
-	"github.com/go-bumbu/userauth/userstore/userdb"
 )
 
 // Forms handles user self-registration (password-based and email-verified).
@@ -34,28 +34,32 @@ type Forms struct {
 	board *deliver.Board
 }
 
-// userdbCreator adapts userdb.Store to regflow.UserCreator: the flow hands
-// over a bcrypt hash, which the store persists as-is.
-type userdbCreator struct {
-	users *userdb.Store
+// userCreator adapts the identity service to regflow.UserCreator: the flow hands
+// over a hash it produced with the same password service, so the account is
+// created without anyone hashing twice.
+type userCreator struct {
+	users *user.Service
 }
 
-func (c userdbCreator) CreateVerifiedUser(u regflow.NewUser) error {
-	return c.users.CreateUserWithHashedPassword(userdb.User{
+func (c userCreator) CreateVerifiedUser(u regflow.NewUser) error {
+	enabled := true
+	_, err := c.users.CreateUser(user.Draft{
 		LoginID:              u.LoginID,
-		Pw:                   u.PasswordHash,
-		Enabled:              true,
+		PasswordHash:         u.PasswordHash,
+		Enabled:              &enabled,
 		PrimaryEmail:         u.Email,
 		PrimaryEmailVerified: u.EmailVerified,
 	})
+	return err
 }
 
 // NewForms wires both registration flows over the shared DB user store.
-func NewForms(log *slog.Logger, users *userdb.Store, rnd *web.Renderer) *Forms {
-	creator := userdbCreator{users: users}
-	// one password service for both flows, so a registration is hashed at the
-	// same cost wherever it came from
-	pw := passwords.New(log, users)
+func NewForms(log *slog.Logger, stores preset.Stores, rnd *web.Renderer) *Forms {
+	users := stores.Users
+	creator := userCreator{users: users}
+	// the bundle's password service, so a registration is hashed at the cost the
+	// rest of the deployment verifies against
+	pw := stores.Passwords
 	board := deliver.NewBoard()
 	codes := verificationcode.NewService(csmemory.New(), verificationcode.Opts{
 		CodeLength: 6,

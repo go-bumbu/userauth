@@ -8,7 +8,7 @@ import (
 	"github.com/go-bumbu/userauth/demo/examples"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
 	"github.com/go-bumbu/userauth/demo/web"
-	"github.com/go-bumbu/userauth/userstore/userdb/preset"
+	"github.com/go-bumbu/userauth/preset"
 	"github.com/gorilla/mux"
 )
 

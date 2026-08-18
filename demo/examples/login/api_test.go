@@ -11,13 +11,14 @@ import (
 
 	"github.com/go-bumbu/userauth/demo/internal/demotest"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
-	"github.com/go-bumbu/userauth/userstore/userdb"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/mux"
 	"github.com/pquerna/otp/totp"
 )
 
 // mountAPI wires the JSON preset the same way the demo router does.
-func mountAPI(t *testing.T) (http.Handler, *userdb.Store, mfa.Services) {
+func mountAPI(t *testing.T) (http.Handler, *user.Service, mfa.Services) {
 	t.Helper()
 	stores, err := demotest.NewStores()
 	if err != nil {
@@ -27,7 +28,7 @@ func mountAPI(t *testing.T) (http.Handler, *userdb.Store, mfa.Services) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := API(demotest.Logger(), stores.Users, mfaSvc)
+	api := API(demotest.Logger(), stores, mfaSvc)
 	r := mux.NewRouter()
 	r.Path("/api/login").Methods(http.MethodPost).Handler(api.LoginHandler())
 	r.Path("/api/login/verify").Methods(http.MethodPost).Handler(api.VerifyHandler())
@@ -37,7 +38,7 @@ func mountAPI(t *testing.T) (http.Handler, *userdb.Store, mfa.Services) {
 // enableTOTP enrols the user through the service and returns the secret, the
 // way the profile UI does; the service generates it, so the test never writes a
 // secret into the store.
-func enableTOTP(t *testing.T, mfaSvc mfa.Services, users *userdb.Store, loginID string) string {
+func enableTOTP(t *testing.T, mfaSvc mfa.Services, users *user.Service, loginID string) string {
 	t.Helper()
 	usr, err := users.GetUserByLogin(loginID)
 	if err != nil {
@@ -139,5 +140,15 @@ func TestAPILoginTOTPSecondFactor(t *testing.T) {
 	}
 	if len(w.Result().Cookies()) == 0 {
 		t.Error("expected a session cookie after the second factor")
+	}
+}
+
+// createUser adds a user the way the demo's own UIs do: through a registrar,
+// which is the one thing that turns a plaintext password into a hash.
+func createUser(t *testing.T, users *user.Service, loginID string) {
+	t.Helper()
+	reg := user.Registrar{Users: users, Password: passwords.New(demotest.Logger(), users)}
+	if err := reg.Create(loginID, "pw"); err != nil {
+		t.Fatalf("create user %s: %v", loginID, err)
 	}
 }
