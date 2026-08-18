@@ -128,6 +128,7 @@ func TestJSONInternalErrors(t *testing.T) {
 	t.Run("user store failure at login is 500", func(t *testing.T) {
 		j := handlers.NewPasswordTOTP(handlers.PasswordTOTPCfg{
 			Users:    failingUsers{},
+			Password: mustPasswordService(),
 			Session:  &captureLogin{},
 			Attempts: memory.New(),
 			Logger:   discardLogger(),
@@ -147,6 +148,7 @@ func TestJSONInternalErrors(t *testing.T) {
 		}}
 		j := handlers.NewPasswordTOTP(handlers.PasswordTOTPCfg{
 			Users:    users,
+			Password: mustPasswordService(),
 			Session:  &captureLogin{},
 			Attempts: memory.New(),
 			TOTP:     failingTOTP{},

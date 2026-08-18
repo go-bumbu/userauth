@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/web"
 	loginflow "github.com/go-bumbu/userauth/flow/login"
 	flowmemory "github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
@@ -72,7 +73,7 @@ func TOTP(log *slog.Logger, rnd *web.Renderer) http.Handler {
 	app.flow = &loginflow.Flow{
 		Users: users,
 		Methods: []loginflow.Method{
-			loginflow.PasswordMethod{Users: users},
+			loginflow.PasswordMethod{Users: users, Password: passwords.New(log, nil), Logger: log},
 			loginflow.TOTPMethod{TOTP: totpFactor},
 		},
 		Policy:   loginflow.RequireAny(loginflow.Chain{loginflow.MethodPassword, loginflow.MethodTOTP}),

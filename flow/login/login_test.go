@@ -84,7 +84,7 @@ func newFixture(policy login.Policy) *fixture {
 	flow := &login.Flow{
 		Users: users,
 		Methods: []login.Method{
-			login.PasswordMethod{Users: users},
+			login.PasswordMethod{Users: users, Password: mustPasswordService()},
 			login.TOTPMethod{TOTP: totpFactor(users)},
 			login.EmailCodeMethod(codes, deliverer),
 		},

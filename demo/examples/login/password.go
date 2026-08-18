@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/web"
 	loginflow "github.com/go-bumbu/userauth/flow/login"
 	"github.com/gorilla/mux"
@@ -41,8 +42,14 @@ func Password(log *slog.Logger, users userauth.UserGetter, rnd *web.Renderer) ht
 	}
 
 	flow := &loginflow.Flow{
-		Users:   users,
-		Methods: []loginflow.Method{loginflow.PasswordMethod{Users: users}},
+		Users: users,
+		// static users are read-only, so no rehash store: their hashes live in
+		// the file that provisioned them
+		Methods: []loginflow.Method{loginflow.PasswordMethod{
+			Users:    users,
+			Password: passwords.New(log, nil),
+			Logger:   log,
+		}},
 		Policy:  loginflow.RequireAny(loginflow.Chain{loginflow.MethodPassword}),
 		Session: sessMgr, // single-factor policy: no attempt store needed
 		Logger:  log,

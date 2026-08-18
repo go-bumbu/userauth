@@ -13,12 +13,14 @@ import (
 	"github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
 	"github.com/go-bumbu/userauth/flow/login/handlers"
 	"github.com/go-bumbu/userauth/internal/hashutil"
+	"github.com/go-bumbu/userauth/service/password"
 	totpsvc "github.com/go-bumbu/userauth/service/totp"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
 	"github.com/go-bumbu/userauth/userstore/staticusers"
 	"github.com/google/go-cmp/cmp"
 	"github.com/pquerna/otp/totp"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // totpSecret is a valid base32 TOTP secret generated once per test run, so no
@@ -105,11 +107,23 @@ func passwordTOTPFixture() (*handlers.JSON, *captureLogin) {
 	session := &captureLogin{}
 	j := handlers.NewPasswordTOTP(handlers.PasswordTOTPCfg{
 		Users:    users,
+		Password: mustPasswordService(),
 		Session:  session,
 		Attempts: memory.New(),
 		TOTP:     totpFactor(users),
 	})
 	return j, session
+}
+
+// mustPasswordService is the first-factor verifier these tests wire in. The
+// fixtures hash through hashutil at the default cost, so the service's own cost
+// only matters for how fast the suite runs.
+func mustPasswordService() *password.Service {
+	svc, err := password.NewService(password.Opts{Cost: bcrypt.MinCost})
+	if err != nil {
+		panic(err)
+	}
+	return svc
 }
 
 func TestPasswordTOTPLogin(t *testing.T) {
@@ -251,6 +265,7 @@ func TestPasswordTOTPRecoveryCode(t *testing.T) {
 		session := &captureLogin{}
 		j := handlers.NewPasswordTOTP(handlers.PasswordTOTPCfg{
 			Users:    users,
+			Password: mustPasswordService(),
 			Session:  session,
 			Attempts: memory.New(),
 			TOTP:     totpFactor(users),

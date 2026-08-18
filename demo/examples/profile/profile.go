@@ -15,11 +15,13 @@ import (
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/web"
 	"github.com/go-bumbu/userauth/flow/login"
 	flowmemory "github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
 	"github.com/go-bumbu/userauth/flow/pat/handlers"
 	patsvc "github.com/go-bumbu/userauth/service/pat"
+	"github.com/go-bumbu/userauth/service/password"
 	"github.com/go-bumbu/userauth/userstore/userdb"
 	"github.com/go-bumbu/userauth/userstore/userdb/preset"
 	"github.com/gorilla/mux"
@@ -30,6 +32,7 @@ import (
 type app struct {
 	log     *slog.Logger
 	users   *userdb.Store
+	pw      *password.Service
 	mfa     mfa.Services
 	rnd     *web.Renderer
 	sessMgr *cookieauth.Manager
@@ -83,16 +86,21 @@ func New(log *slog.Logger, stores preset.Stores, mfaSvc mfa.Services, rnd *web.R
 		panic(fmt.Errorf("profile: error creating PAT service: %v", err))
 	}
 
+	// the user store is writable, so a login with a hash weaker than the
+	// configured cost upgrades it in place
+	pw := passwords.New(log, users)
+
 	a := &app{
 		log:     log,
 		users:   users,
+		pw:      pw,
 		mfa:     mfaSvc,
 		rnd:     rnd,
 		sessMgr: sessMgr,
 		flow: &login.Flow{
 			Users: users,
 			Methods: []login.Method{
-				login.PasswordMethod{Users: users},
+				login.PasswordMethod{Users: users, Password: pw, Logger: log},
 				login.TOTPMethod{TOTP: mfaSvc.TOTP},
 				login.RecoveryMethod{Codes: mfaSvc.Recovery},
 			},

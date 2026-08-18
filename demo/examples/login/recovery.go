@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/web"
 	loginflow "github.com/go-bumbu/userauth/flow/login"
 	flowmemory "github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
@@ -97,7 +98,7 @@ func Recovery(log *slog.Logger, rnd *web.Renderer) http.Handler {
 	app.flow = &loginflow.Flow{
 		Users: users,
 		Methods: []loginflow.Method{
-			loginflow.PasswordMethod{Users: users},
+			loginflow.PasswordMethod{Users: users, Password: passwords.New(log, nil), Logger: log},
 			loginflow.RecoveryMethod{Codes: users},
 		},
 		Policy:   loginflow.RequireAny(loginflow.Chain{loginflow.MethodPassword, loginflow.MethodRecovery}),

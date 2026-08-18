@@ -47,7 +47,7 @@ func Example() {
 
 	flow := &login.Flow{
 		Users:    users,
-		Methods:  []login.Method{login.PasswordMethod{Users: users}},
+		Methods:  []login.Method{login.PasswordMethod{Users: users, Password: mustPasswordService()}},
 		Policy:   login.RequireAny(login.Chain{login.MethodPassword}),
 		Attempts: memory.New(),
 		Session:  noopSession{},
@@ -138,7 +138,7 @@ func Example_alternativeChains() {
 	flow := &login.Flow{
 		Users: users,
 		Methods: []login.Method{
-			login.PasswordMethod{Users: users},
+			login.PasswordMethod{Users: users, Password: mustPasswordService()},
 			login.TOTPMethod{TOTP: totpFactor},
 			login.EmailCodeMethod(codes, mail),
 		},
@@ -183,7 +183,7 @@ func ExampleSecondFactorAfter() {
 	flow := &login.Flow{
 		Users: users,
 		Methods: []login.Method{
-			login.PasswordMethod{Users: users},
+			login.PasswordMethod{Users: users, Password: mustPasswordService()},
 			login.TOTPMethod{TOTP: totpFactor},
 		},
 		// staticusers.Users implements userauth.SecondFactorProvider.
