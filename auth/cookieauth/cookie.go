@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/chain"
 	"github.com/gorilla/securecookie"
 	"github.com/gorilla/sessions"
@@ -197,6 +198,16 @@ var _ chain.AuthHandler = (*Manager)(nil)
 
 // LoginUser stores the user as logged-in in the session store.
 func (m *Manager) LoginUser(r *http.Request, w http.ResponseWriter, userID string, sessionRenew bool) error {
+	if m.registry != nil {
+		sessionID, sess, err := m.registry.Create(userID, sessionRenew)
+		if err != nil {
+			m.logger.Debug("login user: registry create failed", "user", userID, "error", err)
+			return err
+		}
+		m.logger.Debug("login user: created session record",
+			"user", userID, "session", sess.ID, "renewExpiration", sess.Renew)
+		return m.writeSID(w, sessionID, sess.AbsoluteExpiresAt)
+	}
 	if !m.allowRenew {
 		sessionRenew = false
 	}
@@ -242,6 +253,15 @@ func (m *Manager) Get(r *http.Request, name string) (*sessions.Session, error) {
 
 // LogoutUser clears the session.
 func (m *Manager) LogoutUser(r *http.Request, w http.ResponseWriter) error {
+	if m.registry != nil {
+		// clear the cookie even if the record is already gone: a cookie whose
+		// record no longer exists costs a registry lookup on every request
+		defer m.clearSID(w)
+		if sessionID := m.readSID(r); sessionID != "" {
+			return m.registry.Destroy(sessionID)
+		}
+		return nil
+	}
 	authData := SessionData{
 		UserData: UserData{IsAuthenticated: false},
 	}
@@ -264,6 +284,11 @@ func (m *Manager) TouchSession(r *http.Request, w http.ResponseWriter) error {
 }
 
 func (m *Manager) updateExpiry(data SessionData, session *sessions.Session, r *http.Request, w http.ResponseWriter) error {
+	if m.registry != nil {
+		// Access already renewed and touched, subject to the registry's own
+		// throttle; there is nothing here to write.
+		return nil
+	}
 	if data.LastUpdate.Add(m.minWriteSpace).After(time.Now()) {
 		return nil
 	}
@@ -285,7 +310,13 @@ func (m *Manager) GetSessData(r *http.Request) (SessionData, error) {
 	return data, err
 }
 
+// read returns the session state for the request. In the registry flavour the
+// registry is authoritative and the returned *sessions.Session is nil: there is
+// no gorilla session to save.
 func (m *Manager) read(r *http.Request) (SessionData, *sessions.Session, error) {
+	if m.registry != nil {
+		return m.readRegistry(r), nil, nil
+	}
 	session, err := m.Get(r, m.cookieName)
 	if err != nil {
 		// Cookie is corrupt or contains types from an old build;
@@ -315,10 +346,54 @@ func (m *Manager) read(r *http.Request) (SessionData, *sessions.Session, error) 
 	return authData, session, nil
 }
 
+// readRegistry validates the presented identifier against the registry. Every
+// failure mode — no cookie, undecodable cookie, unknown, expired or revoked
+// session — is the zero SessionData, because all of them mean "not logged in".
+func (m *Manager) readRegistry(r *http.Request) SessionData {
+	sessionID := m.readSID(r)
+	if sessionID == "" {
+		return SessionData{}
+	}
+	sess, ok, err := m.registry.Access(sessionID)
+	if err != nil {
+		m.logger.Warn("session read: registry access failed", "error", err)
+		return SessionData{}
+	}
+	if !ok {
+		return SessionData{}
+	}
+	return toSessionData(sess)
+}
+
+// toSessionData maps a registry record onto the shape every consumer of
+// GetSessData and CtxGetUserData already reads.
+func toSessionData(sess userauth.Session) SessionData {
+	return SessionData{
+		UserData: UserData{
+			UserId:          sess.UserID,
+			SessionID:       sess.ID,
+			IsAuthenticated: true,
+		},
+		Expiration:      sess.IdleExpiresAt,
+		RenewExpiration: sess.Renew,
+		ForceReAuth:     sess.AbsoluteExpiresAt,
+		LastUpdate:      sess.LastSeenAt,
+	}
+}
+
 // UserData holds identity and auth state for the current request.
 type UserData struct {
-	UserId          string
-	DeviceID        string
+	UserId string
+	// DeviceID is reserved for a consumer-supplied device identifier; the
+	// library does not populate it yet.
+	DeviceID string
+	// SessionID identifies the server-side session record in the registry
+	// flavour, and is safe to render and to log — it is not the value in the
+	// cookie. It is empty in the stateless flavour, which has no record.
+	//
+	// It is what a sessions page compares against session.Service.List to mark
+	// the caller's own session, and what RevokeAllExcept takes.
+	SessionID       string
 	IsAuthenticated bool
 }
 

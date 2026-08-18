@@ -1,0 +1,56 @@
+package cookieauth
+
+import (
+	"net/http"
+	"time"
+)
+
+// sidCookie builds the session-identifier cookie. Its attributes match what
+// NewCookieStore sets, so both flavours behave the same in a browser; expires
+// is the session's absolute deadline, after which the client can stop sending
+// it unprompted.
+func (m *Manager) sidCookie(value string, expires time.Time) *http.Cookie {
+	return &http.Cookie{
+		Name:     m.cookieName,
+		Value:    value,
+		Path:     "/",
+		Expires:  expires,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteNoneMode,
+	}
+}
+
+// writeSID encodes and sets the session-identifier cookie.
+func (m *Manager) writeSID(w http.ResponseWriter, sessionID string, expires time.Time) error {
+	encoded, err := m.codec.Encode(m.cookieName, sessionID)
+	if err != nil {
+		return err
+	}
+	http.SetCookie(w, m.sidCookie(encoded, expires))
+	return nil
+}
+
+// clearSID expires the session-identifier cookie.
+func (m *Manager) clearSID(w http.ResponseWriter) {
+	c := m.sidCookie("", time.Unix(1, 0))
+	c.MaxAge = -1
+	http.SetCookie(w, c)
+}
+
+// readSID returns the session identifier the client presented. An absent or
+// undecodable cookie returns an empty string and no error: neither is a server
+// problem, and both mean "not logged in".
+func (m *Manager) readSID(r *http.Request) string {
+	c, err := r.Cookie(m.cookieName)
+	if err != nil {
+		return ""
+	}
+	var sessionID string
+	if err := m.codec.Decode(m.cookieName, c.Value, &sessionID); err != nil {
+		m.logger.Debug("session read: discarding undecodable session-id cookie",
+			"cookie", m.cookieName, "error", err)
+		return ""
+	}
+	return sessionID
+}
