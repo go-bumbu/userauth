@@ -235,7 +235,13 @@ func (m *Manager) LoginUser(r *http.Request, w http.ResponseWriter, userID strin
 }
 
 // Get returns the session from the store, or a new session on cookie decode errors.
+// It is a stateless-flavour method; a registry-flavour caller wants the registry's
+// own API (Create, Access, Destroy, plus List/Revoke on the *session.Service itself).
 func (m *Manager) Get(r *http.Request, name string) (*sessions.Session, error) {
+	if m.registry != nil {
+		return nil, fmt.Errorf("cookieauth: Get is a stateless-flavour method; " +
+			"registry flavour uses the Registry interface (Create, Access, Destroy)")
+	}
 	session, err := m.store.Get(r, name)
 	if err != nil {
 		var multiErr securecookie.MultiError
@@ -273,8 +279,10 @@ func (m *Manager) LogoutUser(r *http.Request, w http.ResponseWriter) error {
 }
 
 // TouchSession renews the rolling session expiry if the session is authenticated and enough
-// time has passed since the last write (MinWriteSpace). Use this in custom handlers that
-// don't use HandleAuth/Middleware but still need session renewal.
+// time has passed since the last write. In the stateless flavour the throttle is MinWriteSpace;
+// in the registry flavour the call reduces to one Access and the throttle is the registry's own
+// (session.Opts.TouchInterval). Use this in custom handlers that don't use HandleAuth/Middleware
+// but still need session renewal.
 func (m *Manager) TouchSession(r *http.Request, w http.ResponseWriter) error {
 	data, session, err := m.read(r)
 	if err != nil || !data.IsAuthenticated {
@@ -304,7 +312,9 @@ func (m *Manager) write(r *http.Request, w http.ResponseWriter, session *session
 	return session.Save(r, w)
 }
 
-// GetSessData returns session data from the request.
+// GetSessData returns session data from the request. In the registry flavour
+// this has a side effect: it calls Access, which validates the session, renews
+// the idle deadline (when Renew is set), and records the last-seen time.
 func (m *Manager) GetSessData(r *http.Request) (SessionData, error) {
 	data, _, err := m.read(r)
 	return data, err

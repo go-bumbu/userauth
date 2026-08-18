@@ -5,6 +5,12 @@ import (
 	"time"
 )
 
+// Session-identifier cookies are signed and optionally encrypted by m.codec
+// (a *securecookie.SecureCookie), which defaults to a 30-day timestamp validity
+// for the HMAC. A registry configured with an absolute window longer than 30 days
+// would silently stop decoding its own cookies after that ceiling. This matches
+// NewCookieStore's behaviour, so parity holds.
+
 // sidCookie builds the session-identifier cookie. Its attributes match what
 // NewCookieStore sets, so both flavours behave the same in a browser; expires
 // is the session's absolute deadline, after which the client can stop sending
