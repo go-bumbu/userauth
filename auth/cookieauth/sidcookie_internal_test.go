@@ -48,6 +48,21 @@ func TestRegistryCookieCarriesOnlySessionID(t *testing.T) {
 		t.Fatalf("codec.Decode: %v", err)
 	}
 
+	// The decoded payload must be a working session identifier: hand it back
+	// to the registry and it has to resolve to this user's live session. That
+	// is the property the flavour rests on, and it is assertable even though
+	// the literal value is opaque to the test.
+	sess, ok, err := svc.Access(decoded)
+	if err != nil {
+		t.Fatalf("Access(decoded): %v", err)
+	}
+	if !ok {
+		t.Fatal("the decoded cookie payload is not a live session identifier")
+	}
+	if sess.UserID != "user1" {
+		t.Errorf("decoded identifier resolves to user %q, want user1", sess.UserID)
+	}
+
 	// The decoded payload is the session identifier that Create returned — a
 	// bearer credential, not a claim structure.
 	list, err := svc.List("user1")
@@ -59,15 +74,13 @@ func TestRegistryCookieCarriesOnlySessionID(t *testing.T) {
 	}
 
 	// The cookie carries neither the user ID nor the record's digest ID — those
-	// are only in the registry. The identifier is opaque, so we cannot assert
-	// what it IS, only what it is NOT.
+	// are only in the registry.
 	if decoded == "user1" {
 		t.Error("cookie leaks the user ID")
 	}
 	if decoded == list[0].ID {
 		t.Error("cookie leaks the record's digest ID (should carry the identifier, not the digest)")
 	}
-	// The identifier is not empty (that would be a broken implementation).
 	if decoded == "" {
 		t.Error("cookie carries empty identifier")
 	}
