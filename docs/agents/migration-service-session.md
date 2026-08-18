@@ -198,7 +198,7 @@ No migration: existing code that ignores it continues to work.
 - **The current session is revoked too, not spared.** On a credential change, the
   caller's own session is invalidated. A password-change handler must call
   `LoginUser` again after `SetPasswordHash` to issue a fresh session — see
-  `demo/examples/profile/change_password.go:86`. This is session rotation on a
+  `demo/examples/profile/profile.go:241`. This is session rotation on a
   credential change, which is the right behaviour.
 
 ## Registry methods for self-service session management
