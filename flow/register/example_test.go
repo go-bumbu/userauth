@@ -55,6 +55,7 @@ func Example() {
 	flow := &register.Flow{
 		Users:   exampleUsers{},
 		Creator: exampleCreator{},
+		Hasher:  mustPasswordService(),
 	}
 
 	r := httptest.NewRequest(http.MethodPost, "/register", nil)
@@ -78,6 +79,7 @@ func Example_emailVerification() {
 	flow := &register.Flow{
 		Users:          exampleUsers{},
 		Creator:        exampleCreator{},
+		Hasher:         mustPasswordService(),
 		Checks:         []register.Check{register.EmailCheck{Codes: codes, Deliver: mail}},
 		Pending:        memory.New(),
 		UsernameFormat: userauth.UsernameFormatEmail,
@@ -109,6 +111,7 @@ func Example_inviteOnly() {
 	flow := &register.Flow{
 		Users:   exampleUsers{},
 		Creator: exampleCreator{},
+		Hasher:  mustPasswordService(),
 		Checks:  []register.Check{register.InviteCheck{Invites: invites}},
 	}
 

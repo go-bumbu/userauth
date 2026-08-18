@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/demo/internal/deliver"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/web"
 	regflow "github.com/go-bumbu/userauth/flow/register"
 	pendingmemory "github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
@@ -52,6 +53,9 @@ func (c userdbCreator) CreateVerifiedUser(u regflow.NewUser) error {
 // NewForms wires both registration flows over the shared DB user store.
 func NewForms(log *slog.Logger, users *userdb.Store, rnd *web.Renderer) *Forms {
 	creator := userdbCreator{users: users}
+	// one password service for both flows, so a registration is hashed at the
+	// same cost wherever it came from
+	pw := passwords.New(log, users)
 	board := deliver.NewBoard()
 	codes := verificationcode.NewService(csmemory.New(), verificationcode.Opts{
 		CodeLength: 6,
@@ -64,11 +68,13 @@ func NewForms(log *slog.Logger, users *userdb.Store, rnd *web.Renderer) *Forms {
 		open: &regflow.Flow{
 			Users:   users,
 			Creator: creator,
+			Hasher:  pw,
 			Logger:  log,
 		},
 		email: &regflow.Flow{
 			Users:   users,
 			Creator: creator,
+			Hasher:  pw,
 			Checks: []regflow.Check{
 				// a real deployment would wire an SMTP deliverer instead of the board
 				regflow.EmailCheck{Codes: codes, Deliver: board},

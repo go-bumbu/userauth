@@ -15,8 +15,10 @@ import (
 	"github.com/go-bumbu/userauth/flow/register/invite"
 	invitememory "github.com/go-bumbu/userauth/flow/register/invite/memory"
 	"github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
+	"github.com/go-bumbu/userauth/service/password"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // fakeUsers is a UserGetter over a mutable set of login IDs.
@@ -73,6 +75,7 @@ func newFixture(mod func(*fixture, *handlers.Cfg)) *fixture {
 	cfg := handlers.Cfg{
 		Users:   f.users,
 		Creator: f.creator,
+		Hasher:  mustPasswordService(),
 		Pending: memory.New(),
 	}
 	if mod != nil {
@@ -80,6 +83,16 @@ func newFixture(mod func(*fixture, *handlers.Cfg)) *fixture {
 	}
 	f.json = handlers.New(cfg)
 	return f
+}
+
+// mustPasswordService is the hasher these tests wire in, at bcrypt's minimum
+// cost so the suite stays fast.
+func mustPasswordService() *password.Service {
+	svc, err := password.NewService(password.Opts{Cost: bcrypt.MinCost})
+	if err != nil {
+		panic(err)
+	}
+	return svc
 }
 
 func withEmail(f *fixture, cfg *handlers.Cfg) {

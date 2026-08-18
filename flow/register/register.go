@@ -31,7 +31,6 @@ import (
 	"time"
 
 	"github.com/go-bumbu/userauth"
-	"github.com/go-bumbu/userauth/internal/hashutil"
 )
 
 // DefaultPendingExpiry bounds how long a pending registration stays valid.
@@ -66,7 +65,7 @@ type PendingStore interface {
 // NewUser is the completed registration handed to the UserCreator.
 type NewUser struct {
 	LoginID       string
-	PasswordHash  string // bcrypt hash from hashutil
+	PasswordHash  string // hashed by the flow's PasswordHasher — never plaintext
 	Email         string
 	EmailVerified bool // true when the email check ran
 }
@@ -88,8 +87,19 @@ type SessionCreator interface {
 	LoginUser(r *http.Request, w http.ResponseWriter, userID string, keepLoggedIn bool) error
 }
 
+// PasswordHasher hashes the chosen password once, at Start, so that only the
+// hash is ever persisted in a pending registration. *password.Service
+// implements it, and it is required: hashing here on its own is how
+// self-registered accounts ended up at bcrypt's default cost while the user
+// store was configured for a higher one.
+type PasswordHasher interface {
+	Hash(plaintext string) (string, error)
+}
+
 // PasswordValidator rejects unacceptable passwords. The returned error
 // message is shown to the user (transports render it as a 400).
+// *password.Service implements this too, so policy and hashing can come from
+// the same object.
 type PasswordValidator interface {
 	ValidatePassword(pw string) error
 }
@@ -146,11 +156,15 @@ type StartInput struct {
 // A round-trip check (email verification) with a nil Pending store fails
 // with an error at the first incomplete submission.
 type Flow struct {
-	Users          userauth.UserGetter // required: login ID availability
-	Creator        UserCreator         // required: creates the account
-	Checks         []Check             // empty = open registration
-	Pending        PendingStore        // required for round-trip checks
-	Password       PasswordValidator   // optional; default requires non-empty
+	Users   userauth.UserGetter // required: login ID availability
+	Creator UserCreator         // required: creates the account
+	// Hasher hashes the chosen password. Required: pass the same
+	// *password.Service the rest of the deployment uses, so a self-registered
+	// account is hashed at the cost the operator configured.
+	Hasher         PasswordHasher
+	Checks         []Check           // empty = open registration
+	Pending        PendingStore      // required for round-trip checks
+	Password       PasswordValidator // optional; default requires non-empty
 	UsernameFormat userauth.UsernameFormat
 	Session        SessionCreator // optional: auto-login after creation
 	Expiry         time.Duration  // pending lifetime; defaults to DefaultPendingExpiry
@@ -174,6 +188,9 @@ func (f *Flow) expiry() time.Duration {
 func (f *Flow) check() error {
 	if f.Users == nil || f.Creator == nil {
 		return errors.New("register: Users and Creator are required")
+	}
+	if f.Hasher == nil {
+		return errors.New("register: Hasher is required (pass the deployment's *password.Service)")
 	}
 	return nil
 }
@@ -293,7 +310,7 @@ func (f *Flow) Start(r *http.Request, w http.ResponseWriter, in StartInput) (Res
 		satisfied = append(satisfied, c.ID())
 	}
 
-	hash, err := hashutil.HashPassword(in.Password)
+	hash, err := f.Hasher.Hash(in.Password)
 	if err != nil {
 		return Result{}, fmt.Errorf("register: hash password: %w", err)
 	}

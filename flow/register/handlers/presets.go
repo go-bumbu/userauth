@@ -19,6 +19,9 @@ type Cfg struct {
 	Users   userauth.UserGetter   // required: login ID availability
 	Creator register.UserCreator  // required: creates the account
 	Pending register.PendingStore // required when Codes is set
+	// Hasher hashes the chosen password; required. Pass the deployment's
+	// *password.Service so registration hashes at the configured cost.
+	Hasher register.PasswordHasher
 
 	// Codes issues and verifies the email verification codes
 	// (verificationcode.NewService). Nil disables email verification.
@@ -53,6 +56,7 @@ func New(cfg Cfg) *JSON {
 		Flow: &register.Flow{
 			Users:          cfg.Users,
 			Creator:        cfg.Creator,
+			Hasher:         cfg.Hasher,
 			Checks:         checks,
 			Pending:        cfg.Pending,
 			Password:       cfg.Password,

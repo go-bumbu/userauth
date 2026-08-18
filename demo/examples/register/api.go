@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/demo/internal/deliver"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	registerhandlers "github.com/go-bumbu/userauth/flow/register/handlers"
 	pendingmemory "github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
 	"github.com/go-bumbu/userauth/service/verificationcode"
@@ -21,6 +22,7 @@ func NewAPI(log *slog.Logger, users *userdb.Store) *registerhandlers.JSON {
 	return registerhandlers.New(registerhandlers.Cfg{
 		Users:   users,
 		Creator: userdbCreator{users: users},
+		Hasher:  passwords.New(log, users),
 		Pending: pendingmemory.New(),
 		Codes: verificationcode.NewService(csmemory.New(), verificationcode.Opts{
 			CodeLength: 6,

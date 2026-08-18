@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,8 +15,10 @@ import (
 	invitememory "github.com/go-bumbu/userauth/flow/register/invite/memory"
 	"github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
 	"github.com/go-bumbu/userauth/internal/hashutil"
+	"github.com/go-bumbu/userauth/service/password"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // fakeUsers is a UserGetter over a mutable set of login IDs.
@@ -111,6 +114,7 @@ func newFixture(mod func(*fixture)) *fixture {
 	f.flow = &register.Flow{
 		Users:   f.users,
 		Creator: f.creator,
+		Hasher:  mustPasswordService(),
 		Pending: f.pending,
 	}
 	if mod != nil {
@@ -138,6 +142,56 @@ func verify(t *testing.T, f *fixture, loginID, checkID, input string) (register.
 	t.Helper()
 	r := httptest.NewRequest(http.MethodPost, "/register/verify", nil)
 	return f.flow.VerifyCheck(r, httptest.NewRecorder(), loginID, checkID, input)
+}
+
+// mustPasswordService is the hasher these tests wire in. bcrypt's minimum cost
+// keeps the suite fast; TestRegisteredUserGetsTheConfiguredCost is the one test
+// that cares which cost it is.
+func mustPasswordService() *password.Service {
+	svc, err := password.NewService(password.Opts{Cost: bcrypt.MinCost})
+	if err != nil {
+		panic(err)
+	}
+	return svc
+}
+
+// TestRegisteredUserGetsTheConfiguredCost is the regression test for the bug
+// that motivated service/password: the flow used to hash through
+// hashutil.HashPassword at bcrypt's default cost, so a deployment configured for
+// a higher cost silently stored weaker hashes for every self-registered account.
+func TestRegisteredUserGetsTheConfiguredCost(t *testing.T) {
+	const wantCost = 6
+	hasher, err := password.NewService(password.Opts{Cost: wantCost})
+	if err != nil {
+		t.Fatalf("password.NewService: %v", err)
+	}
+	f := newFixture(func(f *fixture) { f.flow.Hasher = hasher })
+
+	if _, err := start(t, f, register.StartInput{LoginID: "alice", Password: "pw"}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if len(f.creator.users) != 1 {
+		t.Fatalf("want 1 created user, got %d", len(f.creator.users))
+	}
+	gotCost, err := bcrypt.Cost([]byte(f.creator.users[0].PasswordHash))
+	if err != nil {
+		t.Fatalf("bcrypt.Cost: %v", err)
+	}
+	if gotCost != wantCost {
+		t.Errorf("registered user hashed at cost %d, want %d — the flow is picking its own cost again", gotCost, wantCost)
+	}
+}
+
+func TestFlowRequiresHasher(t *testing.T) {
+	f := newFixture(func(f *fixture) { f.flow.Hasher = nil })
+
+	_, err := start(t, f, register.StartInput{LoginID: "alice", Password: "pw"})
+	if err == nil {
+		t.Fatal("Start: want an error naming the missing Hasher, got nil")
+	}
+	if !strings.Contains(err.Error(), "Hasher") {
+		t.Errorf("error = %q, want it to name Hasher", err)
+	}
 }
 
 func TestOpenRegistration(t *testing.T) {
