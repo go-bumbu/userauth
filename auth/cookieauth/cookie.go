@@ -21,6 +21,23 @@ func init() {
 type Cfg struct {
 	// Store handles sessions at the backend (e.g. cookie or filesystem).
 	Store sessions.Store
+
+	// Registry makes this the registry flavour: the cookie carries only a
+	// session identifier and a server-side registry owns the record, so
+	// sessions can be listed and revoked. Mutually exclusive with Store.
+	//
+	// The three time windows and AllowRenew below belong to the registry's own
+	// options in that flavour; setting them here as well is a construction
+	// error rather than a silently ignored value.
+	Registry Registry
+
+	// HashKey signs the session-identifier cookie and is required in the
+	// registry flavour (32 or 64 bytes). BlockKey additionally encrypts it and
+	// is optional (16, 24 or 32 bytes): a session identifier is opaque, and a
+	// signed one reveals nothing worth hiding. Both are ignored — and rejected
+	// — in the stateless flavour, whose keys belong to its Store.
+	HashKey, BlockKey []byte
+
 	// SessionDur is the rolling window session duration, renewed on subsequent requests.
 	// Default is 1h.
 	SessionDur time.Duration
@@ -37,6 +54,8 @@ type Cfg struct {
 // Manager manages session storage and validation. It implements chain.AuthHandler.
 type Manager struct {
 	store         sessions.Store
+	registry      Registry
+	codec         *securecookie.SecureCookie
 	sessionDur    time.Duration
 	allowRenew    bool
 	minWriteSpace time.Duration
@@ -53,6 +72,24 @@ const (
 
 // New creates a new session Manager.
 func New(cfg Cfg) (*Manager, error) {
+	if cfg.Store != nil && cfg.Registry != nil {
+		return nil, fmt.Errorf("cookieauth: set either Store or Registry, not both: " +
+			"the stateless flavour keeps the session in the cookie, the registry flavour keeps it server-side")
+	}
+	if cfg.Store == nil && cfg.Registry == nil {
+		// the wording is constrained: manager_test.go:89 asserts this message
+		// contains "store cannot be nil", and that test must not be edited
+		return nil, fmt.Errorf("cookieauth: session store cannot be nil: " +
+			"set either Store (stateless flavour) or Registry (registry flavour)")
+	}
+	if cfg.Registry != nil {
+		if err := checkRegistryCfg(cfg); err != nil {
+			return nil, err
+		}
+	} else if len(cfg.HashKey) > 0 || len(cfg.BlockKey) > 0 {
+		return nil, fmt.Errorf("cookieauth: HashKey and BlockKey belong to the Registry flavour; " +
+			"the Store flavour's keys are the Store's own")
+	}
 	if cfg.SessionDur == 0 {
 		cfg.SessionDur = time.Hour
 	}
@@ -61,9 +98,6 @@ func New(cfg Cfg) (*Manager, error) {
 	}
 	if cfg.MinWriteSpace == 0 {
 		cfg.MinWriteSpace = time.Minute * 2
-	}
-	if cfg.Store == nil {
-		return nil, fmt.Errorf("session store cannot be nil")
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
@@ -79,9 +113,40 @@ func New(cfg Cfg) (*Manager, error) {
 		maxSessionDur: cfg.MaxSessionDur,
 		cookieName:    cfg.CookieName,
 		store:         cfg.Store,
+		registry:      cfg.Registry,
 		logger:        cfg.Logger.With("auth-handler", SessionMngrName),
 	}
+	if cfg.Registry != nil {
+		m.codec = securecookie.New(cfg.HashKey, cfg.BlockKey)
+	}
 	return &m, nil
+}
+
+// checkRegistryCfg validates the registry flavour's own fields. The window
+// checks are the point: in this flavour the deadlines belong to the registry's
+// options, so a value set here is a misconfiguration the operator must see.
+func checkRegistryCfg(cfg Cfg) error {
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"SessionDur", cfg.SessionDur != 0},
+		{"MaxSessionDur", cfg.MaxSessionDur != 0},
+		{"MinWriteSpace", cfg.MinWriteSpace != 0},
+		{"AllowRenew", cfg.AllowRenew},
+	} {
+		if f.set {
+			return fmt.Errorf("cookieauth: %s is not configurable in the Registry flavour; "+
+				"set it on the registry's own options (session.Opts) instead", f.name)
+		}
+	}
+	if l := len(cfg.HashKey); l != 32 && l != 64 {
+		return fmt.Errorf("cookieauth: HashKey length should be 32 or 64 bytes, got %d", l)
+	}
+	if l := len(cfg.BlockKey); l != 0 && l != 16 && l != 24 && l != 32 {
+		return fmt.Errorf("cookieauth: BlockKey length should be 16, 24 or 32 bytes, got %d", l)
+	}
+	return nil
 }
 
 // Name implements chain.AuthHandler.
