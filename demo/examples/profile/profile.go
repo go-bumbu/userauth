@@ -5,6 +5,7 @@
 package profile
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -179,8 +180,9 @@ func (a *app) viewWithMsg(w http.ResponseWriter, r *http.Request, success, errMs
 }
 
 // changePassword verifies the current password and replaces the stored hash.
-// The demo hashes via the public userauth helpers, as any consumer of the
-// library would; userdb.SetPasswordHash stores the hash as-is.
+// Both halves go through the password service: it owns the cost, so the new hash
+// matches what login expects to find, and it owns the policy, so a rejected
+// password comes back with a message written for the user.
 func (a *app) changePassword(w http.ResponseWriter, r *http.Request) {
 	ud, err := cookieauth.CtxGetUserData(r)
 	if err != nil {
@@ -206,12 +208,27 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request) {
 		a.viewWithMsg(w, r, "", "Could not load user.")
 		return
 	}
-	if ok, err := userauth.VerifyPassword(current, user.HashPw); err != nil || !ok {
+	if ok, err := a.pw.Verify(user, current); err != nil || !ok {
+		if err != nil {
+			// an unusable stored hash is not the user's fault, but they cannot
+			// prove ownership of the account either
+			a.log.Warn("profile: could not verify the current password", "user", user.ID, "error", err)
+		}
 		a.viewWithMsg(w, r, "", "Current password is incorrect.")
 		return
 	}
 
-	hashed, err := userauth.HashPassword(newPw)
+	if err := a.pw.ValidatePassword(newPw); err != nil {
+		var policyErr *password.PolicyError
+		if errors.As(err, &policyErr) {
+			a.viewWithMsg(w, r, "", policyErr.Msg)
+			return
+		}
+		a.viewWithMsg(w, r, "", "Could not change password.")
+		return
+	}
+
+	hashed, err := a.pw.Hash(newPw)
 	if err != nil {
 		a.viewWithMsg(w, r, "", "Could not hash password.")
 		return
