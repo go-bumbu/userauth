@@ -16,6 +16,10 @@ import (
 // is the session's absolute deadline, after which the client can stop sending
 // it unprompted.
 func (m *Manager) sidCookie(value string, expires time.Time) *http.Cookie {
+	maxAge := int(time.Until(expires).Seconds())
+	if maxAge < 0 {
+		maxAge = -1 // deletion cookie
+	}
 	// G124 is correct that SameSite=None is the weakest setting; it is set
 	// deliberately, to match the attributes NewCookieStore already applies
 	// (cookiestore.go:42) so both flavours behave identically in a browser.
@@ -28,6 +32,7 @@ func (m *Manager) sidCookie(value string, expires time.Time) *http.Cookie {
 		Path:     "/",
 		Domain:   "", // same-host only (the default)
 		Expires:  expires,
+		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: http.SameSiteNoneMode,

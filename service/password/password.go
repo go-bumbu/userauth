@@ -84,10 +84,9 @@ type Opts struct {
 	Validators []Validator
 
 	// Rehash persists an upgraded hash after a successful Verify whose stored
-	// hash was cheaper than Cost. Optional: with no upgrader, Verify still
-	// reports the upgrade through its result so a caller can persist it itself.
-	// *user.Service satisfies it via UpgradePasswordHash — deliberately not via
-	// SetPasswordHash, which means "the credential changed".
+	// hash was cheaper than Cost. Optional: without it, raising Cost only
+	// affects new hashes. *user.Service satisfies it via UpgradePasswordHash —
+	// deliberately not via SetPasswordHash, which means "the credential changed".
 	Rehash HashUpgrader
 
 	// Logger reports failed hash upgrades, which are otherwise invisible: they

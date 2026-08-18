@@ -70,7 +70,8 @@ type Opts struct {
 	// Session is the session-registry policy: the idle and absolute windows,
 	// whether sessions renew, the last-seen write throttle and the per-user
 	// cap. The zero value takes session's own defaults (1h idle, 24h absolute,
-	// no renewal, a 2-minute write throttle, no cap).
+	// no renewal, a 2-minute write throttle, no cap). Logger defaults to
+	// Opts.Logger if unset.
 	Session session.Opts
 
 	Logger *slog.Logger
@@ -157,6 +158,9 @@ func Full(db *gorm.DB, opts Opts) (Stores, error) {
 	sessionStore, err := sessiondb.New(db)
 	if err != nil {
 		return Stores{}, fmt.Errorf("create session store: %w", err)
+	}
+	if opts.Session.Logger == nil {
+		opts.Session.Logger = opts.Logger
 	}
 	sessions, err := session.NewService(sessionStore, opts.Session)
 	if err != nil {

@@ -55,6 +55,10 @@ type Opts struct {
 	// minting a token is a deliberate act a caller can retry, but refusing to
 	// log someone in because they have stale sessions turns a hygiene limit
 	// into an outage.
+	//
+	// Eviction runs before Insert, so a failed insert has already dropped a
+	// session for nothing; and the list includes expired-but-unpurged rows, so
+	// those count against the cap. Both are benign.
 	MaxPerUser int
 
 	Logger *slog.Logger
@@ -105,6 +109,13 @@ func NewService(store Store, opts Opts) (*Service, error) {
 	touch := opts.TouchInterval
 	if touch == 0 {
 		touch = DefaultTouchInterval
+	}
+	if touch > 0 && touch >= idle {
+		// the touch lands outside the idle window, so the deadline never moves
+		// and the session dies at the idle timeout regardless of activity —
+		// same class of unreachable configuration as idle > absolute; a clamp
+		// here would hide the typo
+		return nil, fmt.Errorf("session: touch interval %s must be less than idle timeout %s", touch, idle)
 	}
 	logger := opts.Logger
 	if logger == nil {
