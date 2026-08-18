@@ -446,22 +446,29 @@ func TestSetEnabledAndName(t *testing.T) {
 	}
 }
 
-// TestSetPasswordHashSatisfiesTheRehashSeam asserts the shape service/password
-// writes through, without importing it: an import in that direction is what the
-// seam exists to avoid.
-func TestSetPasswordHashSatisfiesTheRehashSeam(t *testing.T) {
+// TestUpgradePasswordHashSatisfiesTheRehashSeam asserts that *user.Service
+// structurally satisfies the password.HashUpgrader interface that
+// service/password declares for persisting an upgraded hash, without importing
+// either package's concrete type: an import in either direction is what the seam
+// exists to avoid.
+//
+// This is the rehash seam: service/password writes a cost-upgraded hash through
+// UpgradePasswordHash. The deliberate-change method SetPasswordHash is *not* the
+// seam — wiring the rehash path through that would sign every user out on the
+// login that upgrades them.
+func TestUpgradePasswordHashSatisfiesTheRehashSeam(t *testing.T) {
 	svc, _ := newService(t, user.Opts{})
 	created, err := svc.CreateUser(user.Draft{LoginID: "alice", PasswordHash: hashOf(t, "old")})
 	if err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
 
-	var setter interface {
-		SetPasswordHash(userID, hash string) error
+	var upgrader interface {
+		UpgradePasswordHash(userID, hash string) error
 	} = svc
 	upgraded := hashOf(t, "new")
-	if err := setter.SetPasswordHash(created.ID, upgraded); err != nil {
-		t.Fatalf("SetPasswordHash: %v", err)
+	if err := upgrader.UpgradePasswordHash(created.ID, upgraded); err != nil {
+		t.Fatalf("UpgradePasswordHash: %v", err)
 	}
 	got, err := svc.GetUser(created.ID)
 	if err != nil {
@@ -473,11 +480,11 @@ func TestSetPasswordHashSatisfiesTheRehashSeam(t *testing.T) {
 
 	// the service stores hashes; it does not accept anything else, because a value
 	// that is not a hash locks the account out of every login path
-	if err := setter.SetPasswordHash(created.ID, "plaintext"); err == nil {
-		t.Error("SetPasswordHash with a non-hash: want an error, got nil")
+	if err := upgrader.UpgradePasswordHash(created.ID, "plaintext"); err == nil {
+		t.Error("UpgradePasswordHash with a non-hash: want an error, got nil")
 	}
-	if err := setter.SetPasswordHash(created.ID, ""); err == nil {
-		t.Error("SetPasswordHash with an empty value: want an error, got nil")
+	if err := upgrader.UpgradePasswordHash(created.ID, ""); err == nil {
+		t.Error("UpgradePasswordHash with an empty value: want an error, got nil")
 	}
 }
 

@@ -207,7 +207,7 @@ func TestRegistrarBootstrapSurfacesHashFailures(t *testing.T) {
 
 // TestPasswordServiceUpgradesThroughTheUserService closes the loop between the two
 // services: password.Service writes an upgraded hash through the user service's
-// SetPasswordHash, and neither package imports the other's concrete type.
+// UpgradePasswordHash, and neither package imports the other's concrete type.
 func TestPasswordServiceUpgradesThroughTheUserService(t *testing.T) {
 	svc, _ := newService(t, user.Opts{DefaultEnabled: true})
 	weak, err := password.NewService(password.Opts{Cost: bcrypt.MinCost})
