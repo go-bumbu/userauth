@@ -246,3 +246,70 @@ func toSession(rec Record) userauth.Session {
 		Renew:             rec.Renew,
 	}
 }
+
+// List returns the user's sessions, oldest first. The IDs are digests, safe to
+// render: a caller comparing them against cookieauth's UserData.SessionID can
+// mark which row is the caller's own.
+func (s *Service) List(userID string) ([]userauth.Session, error) {
+	recs, err := s.store.ListByUser(userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]userauth.Session, 0, len(recs))
+	for _, rec := range recs {
+		out = append(out, toSession(rec))
+	}
+	return out, nil
+}
+
+// Revoke ends one of the user's sessions, addressed by the record ID that List
+// returned — not by the identifier in the cookie, which a caller never has for
+// somebody else's session.
+//
+// An ID that is absent and one that belongs to another user both return
+// ErrSessionNotFound, so this cannot be used to discover whether a session
+// exists.
+func (s *Service) Revoke(userID, id string) error {
+	rec, err := s.store.Get(id)
+	if err != nil {
+		return err
+	}
+	if rec.UserID != userID {
+		return ErrSessionNotFound
+	}
+	return s.store.Delete(id)
+}
+
+// RevokeAll ends every session of the user and reports how many it ended. It is
+// what a credential change triggers — see user.Opts.OnCredentialChange, whose
+// SessionRevoker interface this satisfies structurally.
+func (s *Service) RevokeAll(userID string) (int, error) {
+	return s.store.DeleteByUser(userID, "")
+}
+
+// RevokeAllExcept ends every session of the user except the one identified by
+// id, for the "log out my other devices" button — the caller holds their own
+// session's ID in cookieauth's UserData.
+func (s *Service) RevokeAllExcept(userID, id string) (int, error) {
+	return s.store.DeleteByUser(userID, id)
+}
+
+// PurgeUser ends every session of the user, so a user delete can cascade here.
+// It satisfies user.Purger, which is matched structurally.
+//
+// It is RevokeAll under the name the cascade looks for, deliberately: one
+// deletion statement per store implementation is one fewer place for two
+// implementations to disagree.
+func (s *Service) PurgeUser(userID string) error {
+	_, err := s.RevokeAll(userID)
+	return err
+}
+
+// PurgeExpired removes every session past either deadline and reports how many.
+//
+// Access already deletes an expired session when it finds one, so this is for
+// the sessions nobody returns to. The library starts no goroutines: schedule it
+// from the consuming application.
+func (s *Service) PurgeExpired() (int, error) {
+	return s.store.PurgeExpired(s.now())
+}
