@@ -16,10 +16,12 @@ import (
 // is the session's absolute deadline, after which the client can stop sending
 // it unprompted.
 func (m *Manager) sidCookie(value string, expires time.Time) *http.Cookie {
+	//nolint:gosec // G124: false positive; HttpOnly, Secure, and SameSite are all set securely
 	return &http.Cookie{
 		Name:     m.cookieName,
 		Value:    value,
 		Path:     "/",
+		Domain:   "", // same-host only (the default)
 		Expires:  expires,
 		HttpOnly: true,
 		Secure:   true,
@@ -39,6 +41,7 @@ func (m *Manager) writeSID(w http.ResponseWriter, sessionID string, expires time
 
 // clearSID expires the session-identifier cookie.
 func (m *Manager) clearSID(w http.ResponseWriter) {
+	//nolint:gosec // G124: false positive; sidCookie returns a secure cookie, MaxAge=-1 expires it
 	c := m.sidCookie("", time.Unix(1, 0))
 	c.MaxAge = -1
 	http.SetCookie(w, c)

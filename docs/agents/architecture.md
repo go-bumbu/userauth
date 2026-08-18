@@ -45,6 +45,8 @@ service/recoverycodes/   one-time recovery code service
   store/{memory,db}/
 service/pat/             personal access tokens
   store/{memory,db}/
+service/session/         server-side session registry
+  store/{memory,db}/       db owns user_sessions
 service/verificationcode/  shared one-time-code service
   store/{memory,db}/       db is one instance per channel over one table
 service/throttle/        brute-force backoff policy: Backoff + Store, consumed by the
@@ -232,6 +234,7 @@ Factor and token persistence is **not** in the user store: each service ships it
 GORM store, and each owns one table plus its migration
 (`service/totp/store/db` → `user_totp`, `service/recoverycodes/store/db` →
 `user_recovery_codes`, `service/pat/store/db` → `user_pats`,
+`service/session/store/db` → `user_sessions`,
 `service/verificationcode/store/db` → `user_verification_codes`,
 `service/secondfactor/store/db` → `user_second_factor_flags`,
 `flow/emailchange/store/db` → `user_pending_email_changes`). A setup that offers
@@ -295,7 +298,7 @@ migration guide: [migration-service-user.md](migration-service-user.md).
   service in front: read-only, no lifecycle. Same asymmetry as `TOTPGetter` +
   `totp.FromGetter`, and deliberate.
 - **Guard tests** parse each package's own imports: `service/user` must not import
-  `service/password` (the `Hasher`/`HashSetter` seam), and neither may import a
+  `service/password` (the `Hasher`/`HashUpgrader` seam), and neither may import a
   factor service. The store-split of 2026-08-18 left that boundary true but
   unguarded; this is the guard.
 
@@ -321,7 +324,10 @@ for every self-registered account, permanently and silently.
   than the configured cost.
 - **It has no store.** A password is a field of a user, so persistence belongs
   to whoever owns the user record. The one write it performs is through
-  `Opts.Rehash` (`HashSetter`), replacing a hash it has just verified.
+  `Opts.Rehash` (`HashUpgrader`), replacing a hash it has just verified. The
+  interface is `UpgradePasswordHash` (satisfied by `user.Service.UpgradePasswordHash`)
+  rather than `SetPasswordHash` because a deliberate password change now revokes
+  sessions — rehashing an existing password at a stronger cost must not.
 - **`Verify(user, plaintext)` takes the whole user**, not a bare hash, so the
   upgrade has an ID to write against; both callers already hold one. A mismatch
   is `(false, nil)`; a hash that is empty, truncated or in an unknown format is
@@ -335,15 +341,105 @@ for every self-registered account, permanently and silently.
   who typed the right password because a migration hiccupped would turn a nicety
   into an outage.
 - **Two consumer-side interfaces, no import between the services**:
-  `password.HashSetter` is satisfied by the user store's `SetPasswordHash`, and
+  `password.HashUpgrader` is satisfied by `user.Service.UpgradePasswordHash`, and
   the user side's `Hasher` is satisfied by `password.Service.Hash`. Wiring order
-  is user store → password service → registrar.
+  is user store → user service → password service → registrar.
 - **`Flow.Hasher` in `flow/register` is required**, and `basicauth.New(Cfg)`
   requires `Password`. Both are deliberate compile breaks: a nil verifier that
   fell back to a default cost is exactly the bug above.
 - **The root helpers stay** (`userauth.HashPassword`, `MustHashPassword`,
   `VerifyPassword`) for hashes with no service behind them — seeding a
   `staticusers` file or a fixture — and their doc comments now say so.
+
+## Sessions: service = policy, store = persistence
+
+Added 2026-08-18. `auth/cookieauth` now supports two flavours, and neither is
+deprecated:
+
+- **stateless** — `Cfg.Store` set: the entire session lives in the value
+  `gorilla/sessions` persists (with `NewCookieStore`, entirely in the client's
+  cookie). No server-side state, no per-request read, nothing to clean up. The
+  pre-existing behaviour, unchanged.
+- **registry** — `Cfg.Registry` set: the cookie carries only a session ID, and
+  the registry is authoritative. Sessions can be enumerated, revoked individually,
+  and revoked in bulk (e.g. after a password change).
+
+`cookieauth.New` errors when both flavours are set, when neither is, or when the
+registry is combined with any of `SessionDur`/`MaxSessionDur`/`MinWriteSpace`/
+`AllowRenew` — those windows are `session.Opts` in the registry flavour.
+
+- **`service/session` owns session policy**: idle timeout, absolute deadline,
+  renew, last-seen throttling, and per-user caps. `NewService(store Store, opts
+  Opts) (*Service, error)` constructs it; `Opts` fields: `IdleTimeout` (0 → 1h),
+  `AbsoluteTimeout` (0 → 24h), `AllowRenew`, `TouchInterval` (0 → 2min; negative
+  disables the last-seen write without disabling idle enforcement), `MaxPerUser`
+  (0 → unlimited; evicts the oldest rather than refusing a login). Construction
+  errors on a nil store, negative timeouts, negative `MaxPerUser`, and an idle
+  timeout exceeding the absolute one.
+- **The seam is declared in `cookieauth`**, at the consumer: `Registry` is a
+  three-method interface (`Create`, `Access`, `Destroy`) declared in
+  `auth/cookieauth`, satisfied structurally by `*session.Service` so neither
+  package imports the other. `userauth.Session` lives in the root because both
+  subtrees need it and neither may import the other — placement rule 1.
+- **The session identifier is stored hashed** (SHA-256 of a 256-bit bearer
+  credential). `Create` mints 43 base62 characters, returns it once for the
+  cookie, and stores only the digest. So a database dump is inert even if the
+  cookie keys leak with it, which is the realistic case since keys usually sit
+  beside the database credentials. `Record.ID` / `userauth.Session.ID` is the
+  digest — safe to render in a page, to log, and to put in a URL. This is
+  `verificationcode.CodeStore.ConsumeCode`'s consume-by-hash pattern, deliberately
+  *not* `pat`'s `<prefix>_<id>_<secret>` split: `pat` needs a public token ID
+  because `VerifyMatch` must find a token without the secret in hand; a session is
+  only ever presented whole.
+- **`Access` validates and records the access in one call**, so the deadlines are
+  read and written in one place and cannot drift, and there is one round trip per
+  request. Unknown, expired and revoked sessions all return `(zero, false, nil)` —
+  errors are reserved for store I/O — and a row found past either deadline is
+  deleted on the way out. A `Touch` that fails with `ErrSessionNotFound` means the
+  session was revoked mid-request and yields not-authenticated; any other `Touch`
+  error is logged and the request still succeeds. That write-on-a-read-path is
+  `pat.Verify`'s throttled last-used touch, same precedent.
+- **The `Store` contract** is `Insert`, `Get`, `ListByUser` (oldest first, ties by
+  ID), `Touch`, `Delete`, `DeleteByUser(userID, exceptID)` and
+  `PurgeExpired(now)`. `Delete` of an absent row is **not** an error (logout races
+  itself across tabs); `Touch` of an absent row **is** `ErrSessionNotFound`.
+  `RevokeAllExcept` is a store method rather than a service loop because it is one
+  `WHERE user_id = ? AND id <> ?` — a list-then-delete loop would let a session
+  created mid-loop survive a "log out everywhere". `PurgeUser` is deliberately
+  **not** on the store: it is `DeleteByUser(userID, "")` on the service, so each
+  implementation has one deletion statement instead of two that can disagree.
+- **Two implementations**, `store/memory` and `store/db` (GORM, owns the
+  `user_sessions` table and its `AutoMigrate`, indexed on `user_id` and
+  `absolute_expires_at`), both held to `service/session/storetest.Run`.
+- **The library starts no janitor goroutine**; `PurgeExpired` is a method the
+  consumer schedules.
+
+Registry methods beyond the seam: `List(userID)`, `Revoke(userID, id)`,
+`RevokeAll(userID) (int, error)`, `RevokeAllExcept(userID, id) (int, error)`,
+`PurgeUser(userID) error`, `PurgeExpired() (int, error)`.
+
+`user.Service` gained `OnCredentialChange []SessionRevoker` (`RevokeAll(userID
+string) (int, error)`, declared at the consumer, matched structurally). It fires
+on `SetPasswordHash` and on `SetEnabled(false)`; deliberately **not** on
+`UpgradePasswordHash`, `SetEnabled(true)`, `SetLoginID` (whose doc comment
+already promises sessions survive a rename, and they do) or `Delete` (covered by
+the `OnDelete` cascade → `PurgeUser`). Every revoker runs even after one fails;
+failures are joined, logged at warn, and returned wrapped in
+`ErrSessionRevocationFailed`, whose doc states plainly that the credential change
+**is committed** — the error never means "nothing happened". The current session
+is revoked too, not spared: the hook has only a user ID, and rotating the session
+on a credential change is the right behaviour anyway.
+
+`preset.Opts.Session` wires it; `preset.Full` registers the service in both
+`OnDelete` and `OnCredentialChange`, so a `preset` consumer gets correct
+invalidation without knowing the registry exists.
+
+Deliberately deferred: session **metadata** (IP / user-agent / device, via a
+consumer-supplied extractor) is v2 — `UserData.DeviceID` is still the unfilled
+hook; library **HTTP handlers** are v3, and their placement is genuinely
+unresolved; the **admin** cross-user surface is v3. A **per-request owner check**
+is a documented **non-goal**: a session is not re-authenticated per request, and
+`SetEnabled(false)` firing the hook is what closes that gap instead.
 
 ## Hashing strategy (`internal/hashutil`)
 
@@ -359,18 +455,21 @@ for every self-registered account, permanently and silently.
 
 ## Session lifecycle (`auth/cookieauth.Manager`)
 
-Three time windows, all defaulted in `cookieauth.New(Cfg)`:
+Three time windows, defaulted in `cookieauth.New(Cfg)` (stateless flavour) or
+`session.NewService(store, Opts)` (registry flavour):
 
-- **Rolling expiry** (`SessionDur`, default 1h) — idle timeout, renewed per
-  request when `AllowRenew` is true.
-- **Absolute deadline** (`MaxSessionDur`, default 24h) — never renewed; forces
-  re-login.
-- **Write throttle** (`MinWriteSpace`, default 2min) — skips session-store
-  writes that would land closer together than this.
+- **Rolling expiry** (`SessionDur` / `session.Opts.IdleTimeout`, default 1h) —
+  idle timeout, renewed per request when `AllowRenew` is true.
+- **Absolute deadline** (`MaxSessionDur` / `session.Opts.AbsoluteTimeout`,
+  default 24h) — never renewed; forces re-login.
+- **Write throttle** (`MinWriteSpace` / `session.Opts.TouchInterval`, default
+  2min) — skips session-store writes that would land closer together than this.
 
-On success the manager puts `UserData` into the request context. Cookie stores:
-`NewFsStore` (filesystem) or `NewCookieStore` (client-side), both
-gorilla/sessions.
+`cookieauth.New` errors when both flavours are set or when the registry is
+combined with the stateless-flavour window fields — setting them in both places
+is silent config drift. On success the manager puts `UserData` into the request
+context. Stateless stores: `NewFsStore` (filesystem) or `NewCookieStore`
+(client-side), both gorilla/sessions. Registry stores: see **Sessions** above.
 
 ## Dependencies
 
@@ -382,11 +481,14 @@ gorilla/sessions.
 
 ## Known debt
 
-The 2026-08-18 modular-store split closed the schema-coupling item, and
+The 2026-08-18 modular-store split closed the schema-coupling item,
 `service/user` + `service/password` the same day closed the store-owns-policy,
-password-policy and cost-migration items. Still open: `AttemptStore` leaking HTTP
-concerns, coarse error types elsewhere, audit hooks, session listing/revocation,
-and the email-change *engine* (`flow/emailchange` ships only its store).
+password-policy and cost-migration items, and `service/session` closed session
+listing and revocation. Still open: `AttemptStore` leaking HTTP concerns, coarse
+error types elsewhere, audit hooks, session metadata (IP / user-agent / device,
+v2 in the session spec), session HTTP handlers (v3, placement unresolved),
+session admin cross-user surface (v3), and the email-change *engine*
+(`flow/emailchange` ships only its store).
 
 TODO.md carries the full 2026-04-03 architecture review. Check it before adding
 a capability — the gap may already be catalogued with a chosen direction.

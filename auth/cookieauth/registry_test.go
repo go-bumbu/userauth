@@ -190,6 +190,7 @@ func TestRegistryFlavourLogoutDeletesTheRecordAndExpiresTheCookie(t *testing.T) 
 func TestRegistryFlavourGarbageCookieIsNotAnError(t *testing.T) {
 	mgr, _ := newRegistryManager(t, session.Opts{})
 	r := httptest.NewRequest(http.MethodGet, "/private", nil)
+	//nolint:gosec // G124: malformed test cookie to verify error handling; security attributes not needed
 	r.AddCookie(&http.Cookie{Name: cookieauth.DefaultCookieName, Value: "not-a-valid-cookie"})
 	w := httptest.NewRecorder()
 	ok, _ := mgr.HandleAuth(w, r)

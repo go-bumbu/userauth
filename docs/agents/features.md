@@ -7,7 +7,9 @@ check here and in TODO.md — several gaps are known and have a chosen direction
 
 | Feature | Status | Where |
 |---|---|---|
-| Cookie/session auth | Implemented | `cookieauth.Manager` — rolling + absolute expiry (see architecture.md) |
+| Cookie/session auth | Implemented | `cookieauth.Manager` — two flavours: stateless (entire session in cookie, unchanged) and registry (server-side records, enumerable, revocable); see architecture.md |
+| Session listing/revocation | Implemented | `service/session` — list, revoke, revoke-all, revoke-all-except, purge-user, purge-expired; registry flavour only |
+| Session metadata | Not implemented | Deferred to v2 — IP, user-agent, device name. `UserData.DeviceID` is the unfilled hook |
 | HTTP Basic Auth | Implemented | `basicauth` — optional enforce mode (`WWW-Authenticate`), no sessions, per-request verify |
 | Header auth | Implemented | `headerauth` — trusts upstream header (default `X-User-Auth`), no verification; for reverse proxies like Authelia |
 | Auth chain | Implemented | `chain.Authenticator` — in-order evaluation, first success wins, `stopEvaluation` short-circuits |
@@ -85,7 +87,7 @@ stores for the full setup (or use `preset.Full`).
 
 ## Not implemented (catalogued in TODO.md)
 
-CSRF helpers, session listing/revocation, email-based password reset,
-audit/event hooks, JWT/OAuth2/OIDC. Rate limiting is covered by
-`service/throttle` for per-credential backoff; per-IP/volumetric limiting stays
-the caller's job.
+CSRF helpers, session metadata (v2 in the session spec), session HTTP handlers
+(v3, placement unresolved), email-based password reset, audit/event hooks,
+JWT/OAuth2/OIDC. Rate limiting is covered by `service/throttle` for
+per-credential backoff; per-IP/volumetric limiting stays the caller's job.

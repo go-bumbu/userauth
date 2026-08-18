@@ -13,8 +13,11 @@
 * [x] email verification — `register.EmailCheck` on top of VerificationCodeService
 
 ## session store
-* the current FS store based on gorilla only allows basic get and set, but to allow a user manage all the sessions
-  a custom store will be needed to be implemented
+* [x] Closed 2026-08-18: `service/session` ships the registry store contract
+  (`session.Store`) with two implementations (`store/memory`, `store/db` over
+  `user_sessions`), so sessions can be listed and revoked. `auth/cookieauth` now
+  supports both a stateless flavour (unchanged) and a registry flavour
+  (`Cfg.Registry`). See `docs/agents/migration-service-session.md`.
 
 ### Other
 allow API middle ware
@@ -53,8 +56,19 @@ instead of having severeal user implementaitons, use one with several storage an
   the pending-email-change table, `basicauth` gained `New(Cfg)`, and
   `register.Flow.Hasher` became required. See
   `docs/agents/migration-service-user.md`. No data migration.
-- Next release must be a minor bump (pre-1.0) with **both** migration notes in the
-  release body.
+- 2026-08-18: `service/session` landed (new table, breaking changes).
+  `password.HashSetter` became `password.HashUpgrader` (breaking: consumers wiring
+  `password.Opts.Rehash` to their own type rename that type's `SetPasswordHash` to
+  `UpgradePasswordHash`; anyone wiring it to `*user.Service` compiles unchanged).
+  `cookieauth.Cfg` gained a mutually-exclusive `Registry` and now rejects a
+  `Store`-plus-keys combination and a `Registry`-plus-window-fields combination
+  (breaking for anyone who was passing keys it silently ignored). The new
+  `user_sessions` table is created by `AutoMigrate`; no data to migrate because no
+  previous version stored sessions server-side. Switching from stateless to
+  registry flavour invalidates all sessions in flight (forced re-login). See
+  `docs/agents/migration-service-session.md`.
+- Next release must be a minor bump (pre-1.0) with **all three** migration notes
+  in the release body.
 
 ---
 
@@ -98,11 +112,17 @@ Items identified during a full architecture review of the library.
 
 ### Session Management
 
-- [ ] **No session listing or revocation API**
-  No way to list active sessions, revoke a specific session, or revoke all sessions (e.g., after password change).
-  Critical for a multi-service auth gateway.
+- [x] **No session listing or revocation API**
+  Closed 2026-08-18 by `service/session`: `List(userID)`, `Revoke(userID, id)`,
+  `RevokeAll(userID)`, `RevokeAllExcept(userID, id)`, `PurgeUser(userID)`,
+  `PurgeExpired()`. `user.Service.OnCredentialChange` fires on `SetPasswordHash`
+  and `SetEnabled(false)`, so a password change or account suspension revokes every
+  session. See `docs/agents/migration-service-session.md`.
 - [ ] **No session metadata**
-  No tracking of device, IP, user-agent, or last-active time per session.
+  No tracking of device, IP, user-agent, or last-active time per session. Deferred
+  to v2 (metadata phase) in
+  `docs/superpowers/specs/2026-08-18-service-session-design.md#phasing`.
+  `UserData.DeviceID` is still the unfilled hook.
 
 ### User Lifecycle
 
@@ -219,18 +239,57 @@ verification and rehash-on-login; nothing else in the library picks a cost. Desi
   `password.HashSetter` and the user side's `Hasher` are the seam, and neither
   package imports the other.
 
-### 3. `service/session` — session registry (biggest missing capability)
+### 3. ~~`service/session` — session registry~~
 
-- `cookieauth.Manager` (`auth/cookieauth/cookie.go:38`) is a per-request
-  authenticator over `gorilla/sessions` with three time windows but **no
-  registry**: no listing active sessions, no revoking one, no revoke-all. Also no
-  device / IP / user-agent / last-active metadata. Both are listed under
-  *Session Management* above.
-- Boundary: `cookieauth` stays transport + validation; the service owns session
-  records behind its own `Store`. Do not fold the registry into the authenticator.
-- Largest item here: `gorilla/sessions`' store interface cannot enumerate, so this
-  needs a real session store (already noted under *session store* at the top).
-- Pairs with #2 — revoke-all-sessions is what a password change should trigger.
+**DONE 2026-08-18.** Design:
+`docs/superpowers/specs/2026-08-18-service-session-design.md`. Migration:
+`docs/agents/migration-service-session.md`.
+
+What landed:
+
+- **`service/session`** owns session policy: idle timeout, absolute deadline,
+  renewal, last-seen throttling, per-user caps, eviction. `session.Store` is pure
+  persistence (`Insert`, `Get`, `ListByUser`, `Touch`, `Delete`,
+  `DeleteByUser(userID, exceptID)`, `PurgeExpired`). Two implementations
+  (`store/memory`, `store/db` over `user_sessions`), both held to
+  `service/session/storetest.Run`.
+- **Session identifiers are stored hashed** (SHA-256 of a 256-bit bearer
+  credential). `Create` returns it once; `Access` and `Destroy` hash on the way
+  in. A database dump is inert even if the cookie keys leak with it.
+- **`auth/cookieauth` now has two flavours, both first-class.** Stateless:
+  `Cfg.Store` set, today's behaviour, entirely unchanged — every pre-existing test
+  passes unmodified. Registry: `Cfg.Registry` set, cookie carries only the
+  identifier. `cookieauth.New` errors when both flavours are set, neither is, or
+  the registry is combined with a window field (`SessionDur` and friends). The
+  registry seam is a three-method interface (`Create`, `Access`, `Destroy`)
+  declared in `cookieauth`, satisfied structurally by `*session.Service`.
+  `userauth.Session` in the root, shared vocabulary.
+- **`password.HashSetter` is gone**, replaced by `HashUpgrader` satisfied by
+  `user.Service.UpgradePasswordHash` — a deliberate breaking change. Why:
+  `password.Opts.Rehash` was wired to `SetPasswordHash`, which is also where a
+  deliberate password change writes. Hanging a revoke-all on that method would
+  have signed the entire user base out as the bcrypt cost migrated, one login at a
+  time.
+- **`user.Service` gained `OnCredentialChange []SessionRevoker`.** Fires on
+  `SetPasswordHash` and `SetEnabled(false)`; deliberately not on
+  `UpgradePasswordHash`, `SetEnabled(true)`, `SetLoginID` or `Delete`. Every
+  revoker runs even after one fails; failures are joined, logged, and returned
+  wrapped in `ErrSessionRevocationFailed` — the credential change is committed.
+- **Registry methods** beyond the seam: `List(userID)`, `Revoke(userID, id)`,
+  `RevokeAll(userID)`, `RevokeAllExcept(userID, id)`, `PurgeUser(userID)`,
+  `PurgeExpired()`. `preset.Full` wires the service into both `OnDelete` and
+  `OnCredentialChange`.
+- **The library starts no janitor**; `PurgeExpired` is a method the consumer
+  schedules.
+- **Opting into the registry is a forced re-login**: the two flavours are
+  incompatible cookie formats.
+
+Assumptions worth remembering:
+
+- **The rehash trap**: `password.Opts.Rehash` and `service/user`'s credential
+  change hook must fire on different methods, or a cost upgrade signs everyone
+  out. The rename from `HashSetter` to `HashUpgrader` is what makes the wiring
+  safe — a mis-wiring stops compiling.
 
 ### 4. ~~`service/user` — the last store that still owns its own policy~~
 

@@ -78,8 +78,8 @@ registrar := user.Registrar{Users: users, Password: passwords}
 **The wiring order matters and the seam is deliberate.** `service/user` and
 `service/password` do not import each other: the identity service declares
 `Hasher` (satisfied by `password.Service.Hash`) and the password service declares
-`HashSetter` (satisfied by `user.Service.SetPasswordHash`). So: user store → user
-service → password service (`Rehash: users`) → registrar.
+`HashUpgrader` (satisfied by `user.Service.UpgradePasswordHash`). So: user store
+→ user service → password service (`Rehash: users`) → registrar.
 
 For an in-memory setup — tests, or a single-process tool — swap the store:
 
