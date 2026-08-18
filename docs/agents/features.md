@@ -59,7 +59,9 @@ stores for the full setup (or use `userstore/userdb/preset.Full`).
 |---|---|---|
 | Static users (YAML/JSON) | Implemented | `staticusers` — read-only, no registration |
 | DB users (GORM) | Implemented | `userdb` — user CRUD (`UserGetter`, `UserUpdater`, `UserRegistrar`), paginated `List`, `Bootstrap`. Factor persistence lives in `service/totp/store/db`, `service/recoverycodes/store/db`, `service/verificationcode/store/db`, `service/secondfactor/store/db` |
-| User registration | Implemented | `UserRegistrar`; `userdb.Create` enforces username format + bcrypt |
+| User registration | Implemented | `UserRegistrar`; `userdb.Create` enforces username format, hashing at the store's `BcryptDifficulty` (moves to `service/user` + `service/password` with item #4 phase 3) |
+| Password policy | Implemented | `service/password` — `Opts.MinLength` (characters) + `Opts.Validators` for breach lists and the like; `register.Flow.Password` and the profile example render the message |
+| bcrypt cost migration | Implemented | `service/password` re-hashes on a successful `Verify` when the stored hash is cheaper than `Opts.Cost`, writing through `Opts.Rehash`; only ever raises the cost, and a failed write never fails the login |
 | Username format policy | Implemented | `UsernameFormat` (any/email/plain), `ValidateLoginID`, enforced at registration |
 | Pending email change | Implemented | `userdb`: `StorePendingEmailChange` / `ConsumePendingEmailChange` (code-confirmed address change; caller hashes the code) |
 
@@ -82,6 +84,7 @@ stores for the full setup (or use `userstore/userdb/preset.Full`).
 
 ## Not implemented (catalogued in TODO.md)
 
-Rate limiting / lockout hooks, CSRF helpers, session listing/revocation,
-password policy, email-based password reset, audit/event hooks, JWT/OAuth2/OIDC,
-bcrypt cost migration on login.
+CSRF helpers, session listing/revocation, email-based password reset,
+audit/event hooks, JWT/OAuth2/OIDC. Rate limiting is covered by
+`service/throttle` for per-credential backoff; per-IP/volumetric limiting stays
+the caller's job.

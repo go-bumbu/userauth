@@ -41,6 +41,9 @@ service/verificationcode/  shared one-time-code service
   store/{memory,db}/       db is one instance per channel over one table
 service/throttle/        brute-force backoff policy: Backoff + Store, consumed by the
   store/{memory,db}/       login engine (verifier throttle, guard, resend limit) and basicauth
+service/password/        password policy and crypto: cost, Hash, ValidatePassword,
+                         Verify, rehash-on-login. No store — a password is a field
+                         of a user
 service/cipher/          Secret interface + single-key AESGCM, shared by pat and totp
 internal/hashutil/       crypto plumbing (bcrypt, SHA-256, AES-GCM) — not public API
 demo/                    consumer of the library; never imported by it
@@ -254,10 +257,52 @@ ordered by `login_id ASC`, returns `Total`). Note: the spec named the package
 `dbuser`; it has since been renamed again to **`userdb`** — the spec's naming is
 stale, the structure is not.
 
+## Passwords: service = policy, store = a field
+
+Added 2026-08-18. Before it, hashing happened at five call sites with two
+different costs: `userdb` hashed at its configured `BcryptDifficulty`, while
+`register.Flow` and the demo hashed through `hashutil.HashPassword` at
+`bcrypt.DefaultCost` — so a store configured for cost 12 stored cost-10 hashes
+for every self-registered account, permanently and silently.
+
+- **`password.Service` owns everything about a password**: the algorithm, the
+  cost (`Opts.Cost`, 0 → `bcrypt.DefaultCost`; out of `bcrypt.MinCost..MaxCost`
+  is a construction error, never a silent clamp), the policy
+  (`Opts.MinLength` counted in characters, plus `Opts.Validators` for breach
+  lists and the like), verification, and the upgrade of hashes that are weaker
+  than the configured cost.
+- **It has no store.** A password is a field of a user, so persistence belongs
+  to whoever owns the user record. The one write it performs is through
+  `Opts.Rehash` (`HashSetter`), replacing a hash it has just verified.
+- **`Verify(user, plaintext)` takes the whole user**, not a bare hash, so the
+  upgrade has an ID to write against; both callers already hold one. A mismatch
+  is `(false, nil)`; a hash that is empty, truncated or in an unknown format is
+  `ErrUnusableHash`, which is the distinction the 2026-04-03 review asked for.
+  `flow/login.PasswordMethod` and `auth/basicauth` both map it back to a failed
+  login **and log a warning** — the credential cannot be satisfied, but a broken
+  account record should not be invisible.
+- **Rehash-on-login is the cost migration.** bcrypt needs the plaintext, and a
+  successful login is the only moment the library has one. It only ever raises
+  the cost, and a failed write is logged rather than returned: refusing a user
+  who typed the right password because a migration hiccupped would turn a nicety
+  into an outage.
+- **Two consumer-side interfaces, no import between the services**:
+  `password.HashSetter` is satisfied by the user store's `SetPasswordHash`, and
+  the user side's `Hasher` is satisfied by `password.Service.Hash`. Wiring order
+  is user store → password service → registrar.
+- **`Flow.Hasher` in `flow/register` is required**, and `basicauth.New(Cfg)`
+  requires `Password`. Both are deliberate compile breaks: a nil verifier that
+  fell back to a default cost is exactly the bug above.
+- **The root helpers stay** (`userauth.HashPassword`, `MustHashPassword`,
+  `VerifyPassword`) for hashes with no service behind them — seeding a
+  `staticusers` file or a fixture — and their doc comments now say so.
+
 ## Hashing strategy (`internal/hashutil`)
 
 - **Passwords and recovery codes: bcrypt** — slow hash for low-entropy secrets
   (recovery codes moved off SHA-256 deliberately; see TODO.md review items).
+  Password cost and policy are owned by `service/password`; `hashutil` is
+  plumbing and picks no cost of its own beyond the default in the root helpers.
 - **Verification codes: SHA-256** — short-lived (10 min default), needs
   deterministic lookup for the store's consume-by-hash.
 - **TOTP secrets: optional AES-256-GCM at rest**, owned by `service/totp` via

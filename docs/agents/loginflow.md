@@ -23,7 +23,8 @@ Flow
   .Users     UserGetter     required
   .Policy    Policy         required — RequireAny(Chain...), SecondFactorAfter, PolicyFunc
   .Session   UserLogin      required — cookieauth.Manager satisfies it implicitly
-  .Methods   []Method       PasswordMethod, TOTPMethod, RecoveryMethod, CodeMethod
+  .Methods   []Method       PasswordMethod (needs a *password.Service), TOTPMethod,
+                            RecoveryMethod, CodeMethod
   .Attempts  AttemptStore   required only for multi-step policies
   .Expiry    time.Duration  attempt lifetime, default 5m
 ```
@@ -37,7 +38,12 @@ Flow
   `TOTPFactor` (`*totp.Service`, or `totp.FromGetter(store, skew)` for a
   read-only store): code validation and enrolment state live in `service/totp`.
   `RecoveryMethod` wraps a `userauth.RecoveryCodeVerifier`, satisfied by
-  `*recoverycodes.Service`.
+  `*recoverycodes.Service`. `PasswordMethod` wraps a `PasswordVerifier`
+  (`*password.Service`) — **required**, since a method that verifies on its own
+  also picks its own cost. Its optional `Logger` reports a stored hash that
+  cannot be checked at all (`password.ErrUnusableHash`), which the method still
+  reports to the engine as a failed login: the credential cannot be satisfied,
+  but a broken account record should not be silent.
 - **Submissions are guarded per login identifier via `Flow.Guard`.** The
   guard runs before any credential work, keyed by the **raw loginID** (never
   the resolved user), so unknown accounts throttle exactly like existing
