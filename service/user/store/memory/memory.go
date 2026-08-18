@@ -42,17 +42,27 @@ func (s *Store) Insert(rec user.Record) error {
 
 // InsertIfEmpty implements user.Store. The whole check-and-insert happens under
 // the write lock, which is this store's atomicity.
+//
+// The batch is staged in a map and only published once every record is accepted,
+// so a collision in the middle of a bootstrap leaves the store empty rather than
+// half-seeded — a half-seeded store never bootstraps again.
 func (s *Store) InsertIfEmpty(recs []user.Record) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.users) > 0 {
 		return false, nil
 	}
+	staged := make(map[string]user.Record, len(recs))
+	seen := make(map[string]struct{}, len(recs))
 	for _, rec := range recs {
-		if _, taken := s.findByLogin(rec.LoginID); taken {
+		if _, dup := seen[rec.LoginID]; dup {
 			return false, user.ErrLoginIDTaken
 		}
-		s.users[rec.ID] = copyRecord(rec)
+		seen[rec.LoginID] = struct{}{}
+		staged[rec.ID] = copyRecord(rec)
+	}
+	for id, rec := range staged {
+		s.users[id] = rec
 	}
 	return true, nil
 }

@@ -331,6 +331,22 @@ func Run(t *testing.T, newStore func(t *testing.T) user.Store) {
 		}
 	})
 
+	t.Run("insert if empty writes nothing when a record in the batch collides", func(t *testing.T) {
+		// a half-seeded store never bootstraps again, so the batch has to be all
+		// or nothing
+		s := newStore(t)
+		seeded, err := s.InsertIfEmpty([]user.Record{rec("id-1", "admin"), rec("id-2", "admin")})
+		if !errors.Is(err, user.ErrLoginIDTaken) {
+			t.Fatalf("InsertIfEmpty with a duplicate login ID: err = %v, want user.ErrLoginIDTaken", err)
+		}
+		if seeded {
+			t.Error("InsertIfEmpty reported seeded=true despite the error")
+		}
+		if total, err := s.Count(); err != nil || total != 0 {
+			t.Errorf("Count = (%d, %v), want (0, nil) — a partial seed is worse than none", total, err)
+		}
+	})
+
 	t.Run("groups of an unknown user are empty, not an error", func(t *testing.T) {
 		s := newStore(t)
 		groups, err := s.Groups("nobody")

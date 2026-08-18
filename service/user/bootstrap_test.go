@@ -54,6 +54,50 @@ func TestBootstrapIsANoOpOnANonEmptyStore(t *testing.T) {
 	}
 }
 
+// TestBootstrapDoesNotResurrectAReplacedAdmin is the reason the check is "no
+// users at all" rather than "this admin is missing": an operator who replaced the
+// seeded admin and deleted it must not find it back on the next restart.
+func TestBootstrapDoesNotResurrectAReplacedAdmin(t *testing.T) {
+	svc, _ := newService(t, user.Opts{DefaultEnabled: true})
+	admin := user.Draft{LoginID: "admin", PasswordHash: hashOf(t, "admin")}
+	if _, err := svc.Bootstrap(admin); err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+	seeded, err := svc.GetUserByLogin("admin")
+	if err != nil {
+		t.Fatalf("GetUserByLogin: %v", err)
+	}
+
+	// replace it, then delete the bootstrapped account
+	if _, err := svc.CreateUser(user.Draft{LoginID: "owner", PasswordHash: hashOf(t, "pw")}); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if err := svc.Delete(seeded.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	again, err := svc.Bootstrap(admin)
+	if err != nil {
+		t.Fatalf("Bootstrap again: %v", err)
+	}
+	if again {
+		t.Error("Bootstrap re-seeded the deleted admin while another user existed")
+	}
+
+	// but an empty store is bootstrappable again: that is the first-run path, and
+	// it is what makes deleting every user recoverable
+	owner, err := svc.GetUserByLogin("owner")
+	if err != nil {
+		t.Fatalf("GetUserByLogin: %v", err)
+	}
+	if err := svc.Delete(owner.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if seededAgain, err := svc.Bootstrap(admin); err != nil || !seededAgain {
+		t.Errorf("Bootstrap on an emptied store = (%t, %v), want (true, nil)", seededAgain, err)
+	}
+}
+
 func TestBootstrapNeedsAtLeastOneDraft(t *testing.T) {
 	svc, _ := newService(t, user.Opts{})
 	if _, err := svc.Bootstrap(); err == nil {
