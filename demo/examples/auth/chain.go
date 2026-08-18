@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/go-bumbu/userauth"
-	"github.com/go-bumbu/userauth/auth/basicauth"
 	"github.com/go-bumbu/userauth/auth/chain"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
 	"github.com/go-bumbu/userauth/demo/web"
@@ -38,7 +37,7 @@ func Chain(log *slog.Logger, users userauth.UserGetter, rnd *web.Renderer) http.
 
 	// basic auth stays non-enforcing so a failed header check falls through
 	// to the callback instead of prompting the browser
-	basic := basicauth.NewHandler(users, "", false, log)
+	basic := mustBasicAuth(log, users, false)
 
 	authenticator := chain.New(
 		[]chain.AuthHandler{sessMgr, basic},

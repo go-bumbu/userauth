@@ -17,8 +17,16 @@ func Example_basicauth_Middleware() {
 		user: "demo",
 		pass: hashutil.MustHashPassword("demo"),
 	}
-	// create an instance of basic auth
-	basicAuth := basicauth.NewHandler(users, "", true, nil)
+	// create an instance of basic auth; the password service owns the cost this
+	// deployment verifies (and re-hashes) against
+	basicAuth, err := basicauth.New(basicauth.Cfg{
+		Users:    users,
+		Password: mustPasswordService(),
+		Enforce:  true,
+	})
+	if err != nil {
+		panic(err)
+	}
 
 	// use the middleware to protect the page
 	protectedHandler := basicAuth.Middleware(protectedSite)
