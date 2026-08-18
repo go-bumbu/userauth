@@ -31,11 +31,13 @@ instead of having severeal user implementaitons, use one with several storage an
 
 ## Coverage gate exclusions
 
-- **userstore/userdb/preset** (excluded 2026-08-18): Sits at 73.9% against the
-  80% gate and structurally cannot reach it. `Full` is seven sequential
+- **preset** (excluded 2026-08-18; the package moved from
+  `userstore/userdb/preset` to top-level `preset/` the same day, when it grew the
+  user and password services): Sits below the
+  80% gate and structurally cannot reach it. `Full` is a run of sequential
   constructor calls each with its own error return, and over one shared
-  `*gorm.DB` only the first is reachable. The alternative — collapsing the
-  seven returns into one site via a table of constructor closures — was
+  `*gorm.DB` only the first is reachable. The alternative — collapsing those
+  returns into one site via a table of constructor closures — was
   rejected because it lets a coverage metric dictate the shape of production
   code. **Trigger for revisiting:** if `preset` ever grows real logic beyond
   construction and error wrapping, it goes back under the gate.
@@ -45,8 +47,14 @@ instead of having severeal user implementaitons, use one with several storage an
 ## Release tracking
 
 - 2026-08-18: `userdb` split into modular GORM stores (breaking). See
-  `docs/agents/migration-modular-gorm-stores.md`. Next release must be a minor
-  bump with the migration note in the release body.
+  `docs/agents/migration-modular-gorm-stores.md`.
+- 2026-08-18: `service/password` + `service/user` landed and `userstore/userdb` was
+  removed (breaking). `preset` moved to the top level, `flow/emailchange` took over
+  the pending-email-change table, `basicauth` gained `New(Cfg)`, and
+  `register.Flow.Hasher` became required. See
+  `docs/agents/migration-service-user.md`. No data migration.
+- Next release must be a minor bump (pre-1.0) with **both** migration notes in the
+  release body.
 
 ---
 
@@ -56,9 +64,11 @@ Items identified during a full architecture review of the library.
 
 ### Construction & Validation
 
-- [ ] **Inconsistent constructor patterns**
-  Some packages use options structs (`cookieauth.Cfg`), some use positional args (`basicauth.NewHandler`),
-  `loginflow.Flow` is a bare struct validated lazily by `check()`. Standardize on options structs.
+- [ ] **Inconsistent constructor patterns** (partially addressed)
+  `basicauth` moved to `New(Cfg) (*AuthHandler, error)` on 2026-08-18, when it had to take a password verifier —
+  its two positional constructors are gone. Services all use `NewService(store, Opts)`. What is left:
+  `login.Flow` and `register.Flow` are bare structs validated lazily by `check()`, so a misconfiguration
+  surfaces at the first request rather than at construction.
 
 ### Security
 
@@ -78,9 +88,10 @@ Items identified during a full architecture review of the library.
 
 ### Error Handling
 
-- [ ] **Password verification errors are swallowed**
-  `loginflow.PasswordMethod.Verify` (and `basicauth`) return `false, nil` for both wrong passwords and corrupted
-  hashes. Callers cannot distinguish "wrong password" from "your database is corrupt."
+- [x] **Password verification errors are swallowed**
+  Addressed 2026-08-18 (`service/password`): `Verify` returns `ErrUnusableHash` for an empty, truncated or
+  unknown-format hash, so a caller can tell it from a wrong password. Both in-library callers still treat it as
+  a failed login — the credential cannot be satisfied — but now log a warning instead of staying silent.
 - [ ] **Error types are too coarse**
   Only `ErrUserNotFound` and `ErrUserDisabled` exist. Missing: `ErrInvalidCredentials`, `ErrTOTPRequired`,
   `ErrCodeExpired` vs `ErrCodeInvalid`, `ErrAccountLocked`.
@@ -95,13 +106,18 @@ Items identified during a full architecture review of the library.
 
 ### User Lifecycle
 
-- [ ] **No `UserUpdater` / `UserDeleter` interfaces**
-  `UserGetter` and `UserRegistrar` exist but there's no standard interface for updating user fields, deleting
-  users, or changing passwords. `dbusers` has some methods but they're not abstracted.
-- [ ] **No password policy enforcement**
-  `dbusers.Create` accepts any password. No hooks for minimum length/complexity, breach checking, or password
-  history. Partially addressed: `register.Flow` has a `PasswordValidator` hook, so self-registration can enforce
-  a policy; `userdb.Create` itself is still unhooked.
+- [x] **No `UserUpdater` / `UserDeleter` interfaces**
+  Addressed 2026-08-18: `service/user` is the standard lifecycle — update (`UserUpdater` plus `SetLoginID`,
+  `SetName`, `SetPasswordHash`, `SetGroups`), delete with a cascade, list, bootstrap — over a `user.Store`
+  contract with two implementations. Changing a password is `service/password` (hash) plus
+  `Service.SetPasswordHash` (store). Still root-level vocabulary only for reads and the small write set:
+  there is deliberately no root `UserDeleter`, because deletion needs the cascade the service owns.
+- [x] **No password policy enforcement**
+  Addressed 2026-08-18: `service/password` owns `ValidatePassword` (`Opts.MinLength` in characters, plus
+  `Opts.Validators` for breach lists, character classes, dictionaries) and returns a `*PolicyError` whose message
+  is written for the end user. `register.Flow.Password` takes the same service. The last unhooked create path
+  closed with #4 phase 3: `user.Service` never sees a plaintext password, and `user.Registrar` — the one place
+  that does — hashes through this service. Password history is not implemented and is not planned.
 - [ ] **No account recovery flow**
   Recovery codes exist but there's no email-based password reset flow.
 
@@ -120,12 +136,16 @@ Items identified during a full architecture review of the library.
   `service/totp/store/db` and `service/recoverycodes/store/db` are pure persistence behind the service
   interfaces, and the write-side root interfaces were removed. The AES cipher shared with `service/pat`
   moved to `service/cipher`.
-- [ ] **`dbusers` is coupled to GORM**
-  No storage interface at the `userauth` package level. If you want raw SQL or a different ORM, you must rewrite
-  the entire store. Define a persistence interface in core. Note: the actual SQL used is portable GORM (no
-  SQLite-specific code), so switching databases within GORM is fine — the coupling concern is about GORM itself.
-- [ ] **No graceful bcrypt cost migration**
-  If you want to increase bcrypt difficulty over time, there's no mechanism to re-hash on successful login.
+- [x] **`dbusers` is coupled to GORM**
+  Addressed 2026-08-18: `user.Store` is the persistence interface, owned by `service/user` (not by the root —
+  it is a service contract, not vocabulary), with a GORM implementation and an in-memory one, both held to
+  `service/user/storetest.Run`. A raw-SQL or non-GORM store is now ~10 methods with a suite that says whether
+  it is correct. The same is true of every other satellite store.
+- [x] **No graceful bcrypt cost migration**
+  Addressed 2026-08-18: `password.Service.Verify` re-hashes at the configured cost when the stored hash is cheaper
+  and `Opts.Rehash` is wired. It only raises the cost, and a failed write is logged rather than returned — a
+  hiccup in a migration must not lock out a user who typed the right password. There is no batch re-hash: bcrypt
+  needs the plaintext, so a successful login is the only moment one exists.
 
 ### Observability
 
@@ -142,7 +162,7 @@ Items identified during a full architecture review of the library.
   absent tokens always fall through (unlike headerauth, which stops on absence). Revisit whether
   this asymmetry is right once real consumers exist (PAT design, 2026-08-06).
 - [ ] OAuth2 / OIDC provider support
-- [ ] Graceful bcrypt cost migration on login
+- [x] Graceful bcrypt cost migration on login — `service/password`, 2026-08-18 (see above)
 
 ---
 
@@ -155,52 +175,49 @@ policy and crypto, the store is pure persistence behind a narrow interface, and 
 `storetest` conformance suite holds every implementation to the same contract** —
 see `docs/agents/architecture.md`.
 
-Ordered by value. #1 has landed. #2 is a refactor of existing behaviour, #3 is a new
-capability that deserves its own design pass, and #4 is the structural one that
-re-homes what is left of `userdb` — its first two phases landed with the modular
-store split on 2026-08-18, leaving only the `service/user` extraction itself.
+Ordered by value. #1 and #2 have landed. #3 is a new capability that deserves its own
+design pass, and #4 is the structural one that re-homes what is left of `userdb` — its
+first two phases landed with the modular store split on 2026-08-18, leaving only the
+`service/user` extraction itself, which is in progress on `feat/user-service`
+(design: `docs/superpowers/specs/2026-08-18-service-user-design.md`, plan:
+`docs/superpowers/plans/2026-08-18-service-user.md`).
 
 ### 1. ~~Finish the `verificationcode.CodeStore` adapter in `userdb` (phase 2)~~
 
 **DONE 2026-08-18.** `service/verificationcode/store/db` is the GORM `CodeStore`,
-one instance per channel over the `verification_codes` table. The `attempts`
+one instance per channel over the `user_verification_codes` table. The `attempts`
 column exists and atomic consume-or-count is implemented. The old
 `StoreEmailCode`, `VerifyEmailCode`, `StoreSMSCode`, `VerifySMSCode` methods are
 deleted. `service/verificationcode/storetest` conformance suite added and run
 against both `store/memory` and `store/db`.
 
 The design question about second-factor enrolment flags was resolved:
-`service/secondfactor/store/db` now owns the `second_factor_flags` table (one
+`service/secondfactor/store/db` now owns the `user_second_factor_flags` table (one
 row per factor) and the `Flags` store is composed into `secondfactor.Provider`
 for email/SMS availability. The asymmetry with TOTP is deliberate: TOTP
 enrolment is a secret (the TOTP store owns it), email/SMS enrolment is a
 user preference (the flags store owns it).
 
-### 2. `service/password` — password crypto and policy are split five ways
+### 2. ~~`service/password` — password crypto and policy are split five ways~~
 
-Genuine new-service candidate, small and high-leverage. Today:
+**DONE 2026-08-18.** `service/password` owns the algorithm, the cost, the policy,
+verification and rehash-on-login; nothing else in the library picks a cost. Design:
+`docs/superpowers/specs/2026-08-18-service-password-design.md`.
 
-| Site | What it does |
-|---|---|
-| `userstore/userdb/user.go:67` | `bcrypt.GenerateFromPassword(pw, s.bcryptDifficulty)` — store-configured cost |
-| `flow/register/register.go:296` | `hashutil.HashPassword` — **`bcrypt.DefaultCost`, ignoring the store's cost** |
-| `demo/examples/profile/profile.go:204` | `userauth.HashPassword` — DefaultCost again |
-| `flow/login/methods.go:60` | `hashutil.VerifyPassword` |
-| `auth/basicauth/basicauth.go:147` | `hashutil.VerifyPassword` (duplicated) |
-
-- Concrete bug: a store configured with cost 12 gets **cost-10 hashes** from
-  self-registration. Nothing keeps the two in step.
-- `userdb.SetPasswordHash` takes a hash, so every consumer hashes for itself (the
-  demo does), and `PasswordValidator` (`flow/register/register.go:93`) is wired
-  into the register flow only — `userdb.Create` stays unhooked.
-- A service owning algorithm + cost, `Hash`, `Verify`, `ValidatePolicy` and
-  **rehash-on-successful-verify** closes four open items above at once: password
-  policy enforcement, graceful bcrypt cost migration (listed twice), swallowed
-  password-verification errors (verify can return a reason instead of
-  `false, nil` for both wrong password and corrupt hash), and part of the
-  `dbusers`-coupling item.
-- The store keeps `HashPw` on `userauth.User` (read) and a hash-setter (write);
-  the service sits between them and is the only thing that picks a cost.
+- The reported bug is fixed and pinned by a regression test: a deployment at cost 12
+  no longer gets cost-10 hashes from self-registration. `register.Flow.Hasher` is
+  **required**, so no flow can quietly pick a cost again.
+- `flow/login.PasswordMethod` and `auth/basicauth` verify through the service and
+  log a warning for a hash nobody can check, instead of reporting it as a wrong
+  password and nothing else. `basicauth` gained `New(Cfg)` in the process,
+  replacing its two positional constructors.
+- Closed with it: *No password policy enforcement*, *No graceful bcrypt cost
+  migration* (both listings), *Password verification errors are swallowed*.
+- **Still open, and it belongs to #4 phase 3:** `userdb.Create` hashes for itself at
+  `Opts.BcryptDifficulty`, so it is the one site left that both hashes and stores.
+  The store stops seeing plaintext when `service/user` takes over the lifecycle —
+  `password.HashSetter` and the user side's `Hasher` are the seam, and neither
+  package imports the other.
 
 ### 3. `service/session` — session registry (biggest missing capability)
 
@@ -215,78 +232,71 @@ Genuine new-service candidate, small and high-leverage. Today:
   needs a real session store (already noted under *session store* at the top).
 - Pairs with #2 — revoke-all-sessions is what a password change should trigger.
 
-### 4. `service/user` — the last store that still owns its own policy
+### 4. ~~`service/user` — the last store that still owns its own policy~~
 
-**Phases 1 and 2 landed 2026-08-18** with the modular GORM store split (see
-`docs/agents/migration-modular-gorm-stores.md`). What that delivered, and what it
-taught, is recorded below the remaining work — read it before starting phase 3,
-because two of this item's original assumptions turned out to be wrong.
+**DONE 2026-08-18.** All three phases have landed; `userstore/userdb` no longer
+exists. Design: `docs/superpowers/specs/2026-08-18-service-user-design.md`.
+Migration: `docs/agents/migration-service-user.md`.
 
-**Still open — phase 3, the extraction itself.** `userstore/userdb` is the one place
-where "service owns policy, store owns persistence" was never applied. Everything
-else in `service/` follows it; `userdb` predates the pattern. Extract the policy into
-`service/user` and leave a pure-persistence GORM store behind.
+Phase 3 delivered:
 
-**Policy still living in the store** (the extraction list, line numbers as of
-2026-08-18):
+- **`service/user`** owns the identity lifecycle — login-ID format (on create *and*
+  on `SetLoginID`), UUIDv7 minting, `DefaultEnabled`, list default/cap, `Bootstrap`,
+  and the delete cascade (`user.Purger`, `Opts.OnDelete`). `user.Store` is pure
+  persistence with two implementations (`store/db` over `user_models` +
+  `user_groups`, `store/memory` for SQLite-free tests) held to
+  `service/user/storetest.Run`.
+- **`user.Registrar`** is the single adapter that turns a plaintext password into a
+  hash, and the thing that implements `userauth.UserRegistrar`. The service itself
+  rejects a plaintext password (`ErrPlaintextPassword`), so nothing in it picks a
+  cost. The two services never import each other: `Hasher` and
+  `password.HashSetter` are declared at their consumers.
+- **`flow/emailchange`** took over `user_pending_email_changes` — contract, memory
+  and GORM stores, conformance suite, sentinel errors. The *engine* is still open;
+  see *Belongs in a flow* below.
+- **`preset` moved to the top level** and now bundles the user and password services
+  with every store and the cascade. Coverage-gate exclusion path updated.
+- **Guard tests** parse each package's imports: `service/user` must not import
+  `service/password`, and neither it nor its GORM store may import a factor service.
+  That closes the "nothing guards it" note from phases 1-2.
+- **The root vocabulary did not move.** `userauth.User`, `UserGetter`,
+  `UserUpdater`, `UserRegistrar`, `UsernameFormat`, `ValidateLoginID` are unchanged,
+  so consumers typed against the interfaces compile as before; the break is wiring.
+- **No data migration**: `user_models`, `user_groups` and
+  `user_pending_email_changes` kept their names, columns and indexes — only the Go
+  package owning each `AutoMigrate` changed. Pinned by tests that read rows written
+  under the old schema.
 
-| Site | Policy |
+How the design pass answered its own open questions:
+
+| Question | Answer |
 |---|---|
-| `store.go` + `user.go` | bcrypt cost — belongs to #2, *not* to `service/user` |
-| `store.go` + `user.go` | `usernameFormat` / `ValidateLoginID` on create |
-| `store.go` + `user.go` | `defaultEnabled` for new accounts |
-| `user.go` | UUIDv7 minting — identity policy |
-| `user.go` | `List` limit default 50 / cap 200 |
-| `bootstrap.go` | `Bootstrap` create-if-empty ceremony |
+| Does the service own `SetLoginID`? | Yes — format is policy. The store gets `Patch{LoginID}` and knows nothing about formats. |
+| Do `CreateUser` / `CreateUserWithHashedPassword` / the YAML-tagged struct move? | Moved as `user.Draft` (YAML tags kept for config-driven bootstrap); `PwIsHashed` is gone — `Password` and `PasswordHash` are separate fields, and only `Registrar` accepts the former. |
+| Does `Bootstrap` belong on the service or in a preset? | On the service, over a new atomic store primitive `InsertIfEmpty` — the `ConsumeCode` precedent: the store does the one atomic step, the service decides what it means. |
+| Where does `user_pending_email_changes` go? | Its own store package under `flow/emailchange`, now, so the table is re-homed once instead of twice. |
+| Does the `Purger` contract move to the service? | Yes: `user.Purger` in `user.Opts.OnDelete`. Satellites needed no change — the method is matched structurally. |
 
-The hardcoded delete cascade is **no longer on this list** — it became the
-`userdb.UserPurger` contract in phase 1.
+Two things worth remembering from the execution:
 
-**Boundary with #2 (`service/password`) — get this right or the two items collide:**
-`service/user` owns the *identity* lifecycle and never touches a hash. It takes an
-already-hashed password on create and exposes a hash-setter; picking algorithm and
-cost, `Verify`, policy validation and rehash-on-login all stay in `service/password`.
-Land #2 first and `service/user` inherits a store that no longer calls bcrypt. This
-did **not** happen in phase 2 — #2 has not landed, so the store still calls bcrypt.
+- **The two store implementations diverged where the contract was silent.** The
+  memory store's `InsertIfEmpty` wrote records as it went, so a collision mid-batch
+  left a half-seeded store — which never bootstraps again. Found by cross-checking
+  the deleted tests, fixed, and now pinned by the conformance suite. A contract
+  clause nobody tests is a clause the implementations will disagree about.
+- **`basicauth` gained `New(Cfg)`** while it was being rewired for
+  `service/password`, which partially closes *Inconsistent constructor patterns*
+  above: `cookieauth.Cfg`, `basicauth.Cfg` and the `Cfg`-shaped handler presets now
+  agree. `login.Flow` and `register.Flow` are still bare structs validated lazily.
 
-**Target layout:**
-
-```
-userauth.go                  vocabulary — unchanged (User, UserGetter, UserUpdater, …)
-service/user/                Service: loginID format, UUID minting, defaultEnabled,
-                             Bootstrap, list caps, delete cascade
-  store/db/                  user_models + user_groups + user_pending_email_changes
-  store/memory/              new; lets consumers test without SQLite
-  storetest/                 conformance suite, as totp/ and recoverycodes/ have
-userstore/staticusers/       stays: read-only, no lifecycle, no service needed
-```
-
-- **Why the location changes.** `userstore/userdb` is correct *today* under placement
-  rule 2 (root interface ⇒ top-level dir), because `UserGetter`/`UserUpdater`/
-  `UserRegistrar` are root vocabulary. Once a service owns the persistence interface,
-  the store moves under it like every other one. The root interfaces do **not** move —
-  they are consumed by `auth/`, `flow/login`, `flow/register` and `service/pat`, so
-  they stay vocabulary; `service/user.Service` implements them and every consumer
-  compiles unchanged. The break is at wiring only.
-- **`staticusers` stays on the root interfaces directly.** The asymmetry (read-only
-  store bypasses the service, lifecycle store goes through it) is the established
-  `TOTPGetter` + `totp.FromGetter` precedent, not a new wart.
-- **The `Purger` contract moves from the store to the service.** It currently lives on
-  `userdb.Store` as `Opts.OnDelete []UserPurger`; when the service owns the lifecycle
-  it should own the cascade too.
-- **Open questions to settle in the design pass:** does `service/user` own
-  `SetLoginID` (re-validating format) or does that stay a store write? Do
-  `CreateUser` / `CreateUserWithHashedPassword` / the YAML-tagged `userdb.User` struct
-  stay store-level types or move to the service? Does `Bootstrap` belong on the
-  service or in a `preset`? Where does `user_pending_email_changes` go, given the
-  *Belongs in a flow* item below wants it in a flow rather than either layer?
-
-#### What phases 1-2 delivered (2026-08-18)
+#### What phases 1-2 delivered (2026-08-18), kept for the record
 
 - Satellite `store/db` packages for `totp`, `recoverycodes`, `pat`,
   `verificationcode` and `secondfactor`, each owning one table and its own
   `AutoMigrate`. `userdb` now creates three tables instead of nine, and imports none
-  of the five services (asserted by `go list -deps`).
+  of the five services — which was true but unguarded at the time. Phase 3 added the
+  `go/parser` import guards, so a stray import now fails a test instead of regressing
+  silently.
 - The delete cascade became `userdb.UserPurger` (`PurgeUser(userID string) error`) in
   `Opts.OnDelete`, non-atomic delete-then-purge, exactly as this item proposed.
 - `AvailableSecondFactors` became composable: it is gone from `userdb`, and
@@ -320,11 +330,13 @@ userstore/staticusers/       stays: read-only, no lifecycle, no service needed
 
 ### Belongs in a flow, not a service
 
-- [ ] **Pending email change** — `userdb.StorePendingEmailChange` /
-  `GetPendingEmailChange` / `ConsumePendingEmailChange` (`userstore/userdb/email.go`)
-  store a SHA-256 code hash. The fix is a multi-step flow (request → verify → apply)
-  composing `verificationcode` for the code lifecycle, so crypto stays in one
-  place. By the placement rules multi-step ⇒ `flow/`.
+- [ ] **Pending email change** — the *store* was extracted 2026-08-18 into
+  `flow/emailchange` (contract + `store/{memory,db}` + `storetest`, sentinel errors,
+  `PurgeUser` in the cascade). It still deliberately takes a code hash and never
+  hashes. What is missing is the **engine**: a multi-step request → verify → apply
+  composing `verificationcode` for the code lifecycle, so nobody has to hand-roll the
+  hashing. The package already sits in `flow/` for it, and the interface is declared
+  where that engine will live.
 - [ ] **Password reset / account recovery** (open item above) — `flow/passwordreset`
   composing `verificationcode` for the code and `service/password` (#2) for the
   new hash. Not a service.
