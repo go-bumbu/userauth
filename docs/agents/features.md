@@ -33,7 +33,7 @@ check here and in TODO.md — several gaps are known and have a chosen direction
 | Invite codes | Implemented | `flow/register/invite` (issue/list/revoke/consume, multi-use, expiry, email binding) + `register.InviteCheck` |
 | Password policy hook | Implemented | `password.Service.ValidatePassword` (`MinLength` + `Validators`), consumed by `register.Flow.Password` and by any caller before `Hash` |
 | JSON API registration | Implemented | `register/handlers.JSON` — register/verify/request-code; preset `New(Cfg)` |
-| Form-based registration | DIY by design | caller-owned transport over `Flow.Start`/`Flow.VerifyCheck`; pattern in `demo/examples/register.go` |
+| Form-based registration | DIY by design | caller-owned transport over `Flow.Start`/`Flow.VerifyCheck`; pattern in `demo/examples/register/register.go` |
 | Pending stores | Implemented | `register/pendingstore/{memory,cookie,db}` |
 | Invite stores | Implemented | `register/invite/{memory,db}` — atomic consume |
 
