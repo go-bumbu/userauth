@@ -99,6 +99,11 @@ Items identified during a full architecture review of the library.
   caller's/proxy's job. Still open: audit/event hooks so consumers can feed fail2ban/alerting.
 - [ ] **No CSRF protection**
   Left entirely to the consumer with no guidance or helpers.
+- [ ] **Session cookies use SameSite=None**
+  Both the registry flavour's session-identifier cookie (`auth/cookieauth/sidcookie.go:28`) and `NewCookieStore`
+  (`cookiestore.go:42`) set `SameSite=None`, the weakest setting: the cookie is sent with cross-site requests.
+  Chosen for maximum compatibility, but a consumer serving a single-origin app wants `Lax`. Tightening it is a
+  change to both flavours together — they must behave identically in a browser.
 
 ### Error Handling
 

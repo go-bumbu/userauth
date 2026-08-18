@@ -16,7 +16,12 @@ import (
 // is the session's absolute deadline, after which the client can stop sending
 // it unprompted.
 func (m *Manager) sidCookie(value string, expires time.Time) *http.Cookie {
-	//nolint:gosec // G124: false positive; HttpOnly, Secure, and SameSite are all set securely
+	// G124 is correct that SameSite=None is the weakest setting; it is set
+	// deliberately, to match the attributes NewCookieStore already applies
+	// (cookiestore.go:42) so both flavours behave identically in a browser.
+	// Tightening it is a change to both flavours, tracked in TODO.md, not
+	// something to decide here.
+	//nolint:gosec // G124: SameSite=None is deliberate parity with NewCookieStore; see TODO.md
 	return &http.Cookie{
 		Name:     m.cookieName,
 		Value:    value,
@@ -41,7 +46,7 @@ func (m *Manager) writeSID(w http.ResponseWriter, sessionID string, expires time
 
 // clearSID expires the session-identifier cookie.
 func (m *Manager) clearSID(w http.ResponseWriter) {
-	//nolint:gosec // G124: false positive; sidCookie returns a secure cookie, MaxAge=-1 expires it
+	//nolint:gosec // G124: the cookie is built by sidCookie, which sets all three attributes; gosec does not follow the helper
 	c := m.sidCookie("", time.Unix(1, 0))
 	c.MaxAge = -1
 	http.SetCookie(w, c)
