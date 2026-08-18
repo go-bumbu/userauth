@@ -268,3 +268,106 @@ func TestStatelessFlavourLeavesSessionIDEmpty(t *testing.T) {
 		t.Errorf("SessionID = %q, want empty in the stateless flavour", ud.SessionID)
 	}
 }
+
+func TestRegistryFlavourMiddlewareRejects401WithoutSession(t *testing.T) {
+	mgr, _ := newRegistryManager(t, session.Opts{})
+
+	handler := mgr.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	r := httptest.NewRequest(http.MethodGet, "/private", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+
+	if w.Result().StatusCode != http.StatusUnauthorized {
+		t.Errorf("Middleware without a session should return 401, got %d", w.Result().StatusCode)
+	}
+}
+
+// TestCrossFlavourSharedBehaviour runs the core scenario through both flavours
+// to prove they behave identically where they should: login → authenticate →
+// logout → authenticate-fails.
+func TestCrossFlavourSharedBehaviour(t *testing.T) {
+	tests := []struct {
+		name      string
+		makeManager func(t *testing.T) *cookieauth.Manager
+	}{
+		{
+			name: "stateless",
+			makeManager: func(t *testing.T) *cookieauth.Manager {
+				t.Helper()
+				store, err := cookieauth.NewCookieStore(
+					securecookie.GenerateRandomKey(64), securecookie.GenerateRandomKey(32))
+				if err != nil {
+					t.Fatalf("NewCookieStore: %v", err)
+				}
+				mgr, err := cookieauth.New(cookieauth.Cfg{Store: store})
+				if err != nil {
+					t.Fatalf("New: %v", err)
+				}
+				return mgr
+			},
+		},
+		{
+			name: "registry",
+			makeManager: func(t *testing.T) *cookieauth.Manager {
+				t.Helper()
+				mgr, _ := newRegistryManager(t, session.Opts{})
+				return mgr
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mgr := tt.makeManager(t)
+
+			// Login
+			cookies := login(t, mgr, "user1", false)
+
+			// Authenticate succeeds
+			ok, r := authenticate(t, mgr, cookies)
+			if !ok {
+				t.Fatal("should authenticate after login")
+			}
+			ud, err := cookieauth.CtxGetUserData(r)
+			if err != nil {
+				t.Fatalf("CtxGetUserData: %v", err)
+			}
+			if ud.UserId != "user1" {
+				t.Errorf("UserId = %q, want user1", ud.UserId)
+			}
+			if !ud.IsAuthenticated {
+				t.Error("IsAuthenticated should be true")
+			}
+
+			// Logout
+			logoutReq := httptest.NewRequest(http.MethodPost, "/logout", nil)
+			for _, c := range cookies {
+				logoutReq.AddCookie(c)
+			}
+			logoutRec := httptest.NewRecorder()
+			if err := mgr.LogoutUser(logoutReq, logoutRec); err != nil {
+				t.Fatalf("LogoutUser: %v", err)
+			}
+
+			// Authenticate fails after logout
+			// In the stateless flavour, logout writes a new cookie with IsAuthenticated: false
+			// In the registry flavour, logout deletes the record and expires the cookie
+			// Either way, authenticate should fail
+			logoutCookies := logoutRec.Result().Cookies()
+			if len(logoutCookies) > 0 {
+				// stateless flavour writes a new cookie; use it
+				if ok, _ := authenticate(t, mgr, logoutCookies); ok {
+					t.Error("should not authenticate after logout")
+				}
+			} else {
+				// registry flavour expires the cookie; the old one should fail too
+				if ok, _ := authenticate(t, mgr, cookies); ok {
+					t.Error("should not authenticate after logout")
+				}
+			}
+		})
+	}
+}

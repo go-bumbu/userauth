@@ -140,8 +140,9 @@ func (e *errorRegistry) Destroy(sessionID string) error {
 // TestAccessErrorFailsClosed verifies that a registry I/O error during Access
 // yields "not authenticated" rather than a 500.
 func TestAccessErrorFailsClosed(t *testing.T) {
+	reg := &errorRegistry{}
 	mgr, err := New(Cfg{
-		Registry: &errorRegistry{accessErr: true},
+		Registry: reg,
 		HashKey:  securecookie.GenerateRandomKey(64),
 		BlockKey: securecookie.GenerateRandomKey(32),
 	})
@@ -149,9 +150,7 @@ func TestAccessErrorFailsClosed(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	// Log a user in with a working registry first, then swap in the error one
-	workingReg := &errorRegistry{accessErr: false}
-	mgr.registry = workingReg
+	// Log a user in with the registry working
 	r := httptest.NewRequest(http.MethodGet, "/login", nil)
 	w := httptest.NewRecorder()
 	if err := mgr.LoginUser(r, w, "user1", false); err != nil {
@@ -159,8 +158,8 @@ func TestAccessErrorFailsClosed(t *testing.T) {
 	}
 	cookies := w.Result().Cookies()
 
-	// Now swap in the error registry and attempt auth
-	mgr.registry = &errorRegistry{accessErr: true}
+	// Now make Access fail and attempt auth
+	reg.accessErr = true
 	r = httptest.NewRequest(http.MethodGet, "/private", nil)
 	for _, c := range cookies {
 		r.AddCookie(c)
