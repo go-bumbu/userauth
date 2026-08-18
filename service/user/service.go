@@ -39,6 +39,7 @@ type Service struct {
 	listLimit      int
 	listMax        int
 	onDelete       []Purger
+	onCredChange   []SessionRevoker
 	logger         *slog.Logger
 }
 
@@ -65,6 +66,16 @@ type Opts struct {
 	// user record is gone. Anything holding rows keyed by user ID belongs here:
 	// what the service does not know about, it cannot clean up.
 	OnDelete []Purger
+
+	// OnCredentialChange are the session registries to invalidate when a user's
+	// credentials change under them: a deliberate password change
+	// (SetPasswordHash) and an account being disabled (SetEnabled(false)).
+	//
+	// It deliberately does not fire for UpgradePasswordHash (same password,
+	// stronger hash), for SetEnabled(true), for SetLoginID (the canonical
+	// identity does not move, so sessions survive a rename), or for Delete —
+	// which cascades through OnDelete instead.
+	OnCredentialChange []SessionRevoker
 
 	Logger *slog.Logger
 }
@@ -100,6 +111,7 @@ func NewService(store Store, opts Opts) (*Service, error) {
 		listLimit:      limit,
 		listMax:        max,
 		onDelete:       opts.OnDelete,
+		onCredChange:   opts.OnCredentialChange,
 		logger:         logger,
 	}, nil
 }
@@ -323,9 +335,42 @@ func (s *Service) SetBackupEmailVerified(userID string, verified bool) error {
 	return s.store.Update(userID, Patch{BackupEmailVerified: &verified})
 }
 
-// SetEnabled implements userauth.UserUpdater.
+// revokeSessions runs every registered revoker, even after one fails, so a
+// single broken registry cannot leave sessions alive in the others.
+func (s *Service) revokeSessions(userID, reason string) error {
+	var errs []error
+	for _, r := range s.onCredChange {
+		n, err := r.RevokeAll(userID)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if n > 0 {
+			s.logger.Info("user: revoked sessions after a credential change",
+				"user", userID, "reason", reason, "sessions", n)
+		}
+	}
+	if len(errs) > 0 {
+		s.logger.Warn("user: could not revoke sessions after a credential change",
+			"user", userID, "reason", reason, "error", errors.Join(errs...))
+		return fmt.Errorf("%w (user %q, %s; the change itself was written): %w",
+			ErrSessionRevocationFailed, userID, reason, errors.Join(errs...))
+	}
+	return nil
+}
+
+// SetEnabled implements userauth.UserUpdater. Disabling an account also revokes
+// its sessions through Opts.OnCredentialChange: a session is not
+// re-authenticated per request, so without this a disabled user would keep
+// working until their session expired.
 func (s *Service) SetEnabled(userID string, enabled bool) error {
-	return s.store.Update(userID, Patch{Enabled: &enabled})
+	if err := s.store.Update(userID, Patch{Enabled: &enabled}); err != nil {
+		return err
+	}
+	if enabled {
+		return nil
+	}
+	return s.revokeSessions(userID, "account disabled")
 }
 
 // SetName sets the display name.
@@ -345,7 +390,10 @@ func (s *Service) SetName(userID, name string) error {
 // validate a password policy either — both belong to service/password, which is
 // the only thing that can produce a value worth passing here.
 func (s *Service) SetPasswordHash(userID, hash string) error {
-	return s.storePasswordHash(userID, hash)
+	if err := s.storePasswordHash(userID, hash); err != nil {
+		return err
+	}
+	return s.revokeSessions(userID, "password changed")
 }
 
 // UpgradePasswordHash replaces a stored hash with a stronger one for the same

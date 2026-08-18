@@ -138,6 +138,16 @@ type Purger interface {
 	PurgeUser(userID string) error
 }
 
+// SessionRevoker ends every session of a user. *session.Service satisfies it;
+// like Purger it is matched structurally, so a satellite needs no import of
+// this package.
+//
+// It is deliberately narrower than the session service's full API: this package
+// has no business listing sessions, only invalidating them.
+type SessionRevoker interface {
+	RevokeAll(userID string) (int, error)
+}
+
 // Hasher hashes a plaintext password. *password.Service satisfies it. It is
 // declared here, at the consumer, so this package carries no dependency on a
 // hashing algorithm — only Registrar ever needs one.
@@ -158,3 +168,13 @@ var ErrPlaintextPassword = errors.New("user: Draft.Password is set; hash it with
 // ErrAmbiguousPassword reports a Draft carrying both a plaintext password and a
 // hash, where honouring either one silently would be a guess.
 var ErrAmbiguousPassword = errors.New("user: Draft has both Password and PasswordHash set; supply exactly one")
+
+// ErrSessionRevocationFailed reports that a credential change was written but
+// the sessions it should have invalidated could not be revoked.
+//
+// It is returned rather than logged and swallowed because the leftover is a live
+// credential, not an inert row: a caller has to be able to retry, or to tell the
+// user that their password changed but their other devices are still signed in.
+// The credential change itself is committed — this error never means "nothing
+// happened".
+var ErrSessionRevocationFailed = errors.New("user: sessions could not be revoked after a credential change")
