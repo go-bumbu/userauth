@@ -24,6 +24,8 @@ import (
 	recoverydb "github.com/go-bumbu/userauth/service/recoverycodes/store/db"
 	"github.com/go-bumbu/userauth/service/secondfactor"
 	flagsdb "github.com/go-bumbu/userauth/service/secondfactor/store/db"
+	"github.com/go-bumbu/userauth/service/session"
+	sessiondb "github.com/go-bumbu/userauth/service/session/store/db"
 	totpdb "github.com/go-bumbu/userauth/service/totp/store/db"
 	"github.com/go-bumbu/userauth/service/user"
 	userdb "github.com/go-bumbu/userauth/service/user/store/db"
@@ -65,6 +67,12 @@ type Opts struct {
 	// satellite stores Full creates are registered automatically.
 	OnDelete []user.Purger
 
+	// Session is the session-registry policy: the idle and absolute windows,
+	// whether sessions renew, the last-seen write throttle and the per-user
+	// cap. The zero value takes session's own defaults (1h idle, 24h absolute,
+	// no renewal, a 2-minute write throttle, no cap).
+	Session session.Opts
+
 	Logger *slog.Logger
 }
 
@@ -85,7 +93,14 @@ type Stores struct {
 	// a hash.
 	Registrar user.Registrar
 
+	// Sessions is the session registry: list, revoke, revoke-all. Hand it to
+	// cookieauth.Cfg.Registry to run the registry flavour. It is already
+	// registered as both a delete-cascade purger and a credential-change
+	// revoker.
+	Sessions *session.Service
+
 	UserStore    *userdb.Store
+	SessionStore *sessiondb.Store
 	TOTP         *totpdb.Store
 	Recovery     *recoverydb.Store
 	PATs         *patdb.Store
@@ -139,6 +154,14 @@ func Full(db *gorm.DB, opts Opts) (Stores, error) {
 	if err != nil {
 		return Stores{}, fmt.Errorf("create pending email change store: %w", err)
 	}
+	sessionStore, err := sessiondb.New(db)
+	if err != nil {
+		return Stores{}, fmt.Errorf("create session store: %w", err)
+	}
+	sessions, err := session.NewService(sessionStore, opts.Session)
+	if err != nil {
+		return Stores{}, fmt.Errorf("create session service: %w", err)
+	}
 	userStore, err := userdb.New(db)
 	if err != nil {
 		return Stores{}, fmt.Errorf("create user store: %w", err)
@@ -146,16 +169,17 @@ func Full(db *gorm.DB, opts Opts) (Stores, error) {
 
 	// one code store purges every channel, so listing both would delete twice
 	purgers := append([]user.Purger{
-		totpStore, recoveryStore, patStore, emailCodes, flagStore, emailChanges,
+		totpStore, recoveryStore, patStore, emailCodes, flagStore, emailChanges, sessions,
 	}, opts.OnDelete...)
 
 	users, err := user.NewService(userStore, user.Opts{
-		UsernameFormat: opts.UsernameFormat,
-		DefaultEnabled: opts.DefaultEnabled,
-		ListLimit:      opts.ListLimit,
-		ListMax:        opts.ListMax,
-		OnDelete:       purgers,
-		Logger:         opts.Logger,
+		UsernameFormat:     opts.UsernameFormat,
+		DefaultEnabled:     opts.DefaultEnabled,
+		ListLimit:          opts.ListLimit,
+		ListMax:            opts.ListMax,
+		OnDelete:           purgers,
+		OnCredentialChange: []user.SessionRevoker{sessions},
+		Logger:             opts.Logger,
 	})
 	if err != nil {
 		return Stores{}, fmt.Errorf("create user service: %w", err)
@@ -176,7 +200,9 @@ func Full(db *gorm.DB, opts Opts) (Stores, error) {
 		Users:        users,
 		Passwords:    passwords,
 		Registrar:    user.Registrar{Users: users, Password: passwords},
+		Sessions:     sessions,
 		UserStore:    userStore,
+		SessionStore: sessionStore,
 		TOTP:         totpStore,
 		Recovery:     recoveryStore,
 		PATs:         patStore,

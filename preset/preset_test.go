@@ -191,6 +191,7 @@ func TestFullCreatesTheFullSchema(t *testing.T) {
 		"user_pending_email_changes",
 		"user_recovery_codes",
 		"user_second_factor_flags",
+		"user_sessions",
 		"user_totp",
 		"user_verification_codes",
 	}
@@ -256,4 +257,72 @@ type recordingPurger struct{ purged []string }
 func (p *recordingPurger) PurgeUser(userID string) error {
 	p.purged = append(p.purged, userID)
 	return nil
+}
+
+// TestFullWiresTheSessionRegistry proves the two hooks are connected, which is
+// the whole point of doing it here: a consumer wiring by hand can forget, and
+// preset is the answer to "wire everything correctly for me".
+func TestFullWiresTheSessionRegistry(t *testing.T) {
+	stores := newStores(t)
+
+	sid, sess, err := stores.Sessions.Create("u-cascade", true)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, ok, _ := stores.Sessions.Access(sid); !ok {
+		t.Fatal("the session should authenticate right after Create")
+	}
+	if sess.UserID != "u-cascade" {
+		t.Errorf("UserID = %q", sess.UserID)
+	}
+}
+
+// seedUser registers a user and returns the canonical ID the services key on.
+// user.Registrar.Create returns only an error (see
+// demo/internal/demotest/demotest.go:66), so the ID comes from a lookup.
+func seedUser(t *testing.T, stores preset.Stores, loginID, pw string) string {
+	t.Helper()
+	if err := stores.Registrar.Create(loginID, pw); err != nil {
+		t.Fatalf("Registrar.Create(%q): %v", loginID, err)
+	}
+	usr, err := stores.Users.GetUserByLogin(loginID)
+	if err != nil {
+		t.Fatalf("GetUserByLogin(%q): %v", loginID, err)
+	}
+	return usr.ID
+}
+
+func TestFullRevokesSessionsOnPasswordChange(t *testing.T) {
+	stores := newStores(t)
+	id := seedUser(t, stores, "someone@example.com", "first-password")
+	sid, _, err := stores.Sessions.Create(id, false)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	hash, err := stores.Passwords.Hash("second-password")
+	if err != nil {
+		t.Fatalf("Hash: %v", err)
+	}
+	if err := stores.Users.SetPasswordHash(id, hash); err != nil {
+		t.Fatalf("SetPasswordHash: %v", err)
+	}
+	if _, ok, _ := stores.Sessions.Access(sid); ok {
+		t.Error("a password change must invalidate the session")
+	}
+}
+
+func TestFullCascadesSessionsOnUserDelete(t *testing.T) {
+	stores := newStores(t)
+	id := seedUser(t, stores, "gone@example.com", "a-password")
+	sid, _, err := stores.Sessions.Create(id, false)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := stores.Users.Delete(id); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, ok, _ := stores.Sessions.Access(sid); ok {
+		t.Error("a deleted user's session survived the cascade")
+	}
 }
