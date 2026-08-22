@@ -85,10 +85,6 @@ Patterns that repeat across subtrees (stated once here, not on every line):
   - `service/verificationcode/store/memory`
   - `service/verificationcode/storetest`
 
-## `userstore/` — read-only stores with no service in front
-
-- `userstore/staticusers` — in-memory users loaded from YAML/JSON; implements the root read interfaces directly.
-
 ## Top-level bundle
 
 - `preset` — one call wires every GORM store plus the user and password services, with the delete cascade and second-factor provider connected.

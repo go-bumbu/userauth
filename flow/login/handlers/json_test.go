@@ -14,10 +14,8 @@ import (
 	"github.com/go-bumbu/userauth/flow/login/handlers"
 	"github.com/go-bumbu/userauth/internal/hashutil"
 	"github.com/go-bumbu/userauth/service/password"
-	totpsvc "github.com/go-bumbu/userauth/service/totp"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
 	"github.com/google/go-cmp/cmp"
 	"github.com/pquerna/otp/totp"
 	"golang.org/x/crypto/bcrypt"
@@ -88,18 +86,8 @@ func totpCode(t *testing.T) string {
 	return code
 }
 
-// totpFactor adapts the read-only static store into the factor the preset
-// consumes; enrolment-capable stores pass a *totp.Service instead.
-func totpFactor(users *staticusers.Users) login.TOTPFactor {
-	v, err := totpsvc.FromGetter(users, 0)
-	if err != nil {
-		panic(err)
-	}
-	return v
-}
-
 func passwordTOTPFixture() (*handlers.JSON, *captureLogin) {
-	users := &staticusers.Users{Users: []staticusers.User{
+	users := &fakeUsers{Users: []fakeUser{
 		{Id: "plain", HashPw: hashutil.MustHashPassword("plain-pw"), Enabled: true},
 		{Id: "careful", HashPw: hashutil.MustHashPassword("careful-pw"), Enabled: true, TOTPSecret: totpSecret},
 		{Id: "gone", HashPw: hashutil.MustHashPassword("gone-pw"), Enabled: false},
@@ -259,7 +247,7 @@ func TestPasswordTOTPBadRequests(t *testing.T) {
 
 func TestPasswordTOTPRecoveryCode(t *testing.T) {
 	t.Run("recovery code stands in for totp when configured", func(t *testing.T) {
-		users := &staticusers.Users{Users: []staticusers.User{
+		users := &fakeUsers{Users: []fakeUser{
 			{Id: "careful", HashPw: hashutil.MustHashPassword("pw"), Enabled: true, TOTPSecret: totpSecret},
 		}}
 		session := &captureLogin{}
@@ -287,7 +275,7 @@ func TestPasswordTOTPRecoveryCode(t *testing.T) {
 	})
 }
 
-// acceptRecovery accepts one fixed recovery code (staticusers always says no).
+// acceptRecovery accepts one fixed recovery code (the fixture has none).
 type acceptRecovery struct{ code string }
 
 func (a acceptRecovery) VerifyRecoveryCode(_ string, code string) (bool, error) {
@@ -295,7 +283,7 @@ func (a acceptRecovery) VerifyRecoveryCode(_ string, code string) (bool, error) 
 }
 
 func emailCodeFixture() (*handlers.JSON, *captureDeliverer, *captureLogin) {
-	users := &staticusers.Users{Users: []staticusers.User{
+	users := &fakeUsers{Users: []fakeUser{
 		{Id: "demo@example.com", Enabled: true},
 	}}
 	deliverer := &captureDeliverer{}

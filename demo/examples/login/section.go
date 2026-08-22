@@ -15,14 +15,14 @@ import (
 
 // Section describes the login-flow examples for the demo index and mounts
 // them on the router.
-func Section(log *slog.Logger, static userauth.UserGetter, stores preset.Stores, mfaSvc mfa.Services, rnd *web.Renderer) examples.Section {
+func Section(log *slog.Logger, users userauth.UserGetter, stores preset.Stores, mfaSvc mfa.Services, rnd *web.Renderer) examples.Section {
 	return examples.Section{
 		ID:    "login",
 		Title: "Login flows",
 		Info: []template.HTML{
 			"Credentials are verified once and an encrypted cookie session is established; " +
 				"protected pages check that cookie.",
-			"Static users (no database): <i>admin:admin</i> or <i>demo:demo</i>",
+			"Demo accounts: <i>admin:admin</i> or <i>demo:demo</i>",
 		},
 		Examples: []examples.Example{
 			{
@@ -36,7 +36,7 @@ func Section(log *slog.Logger, static userauth.UserGetter, stores preset.Stores,
 					{Href: "/password/logout", Text: "/password/logout", Desc: "logout (invalidate the session cookie)"},
 				},
 				Mount: func(r *mux.Router) {
-					r.PathPrefix("/password/").Handler(http.StripPrefix("/password", Password(log, static, rnd)))
+					r.PathPrefix("/password/").Handler(http.StripPrefix("/password", Password(log, users, rnd)))
 				},
 			},
 			{
@@ -52,7 +52,7 @@ func Section(log *slog.Logger, static userauth.UserGetter, stores preset.Stores,
 					{Href: "/emailcode/logout", Text: "/emailcode/logout", Desc: "logout"},
 				},
 				Mount: func(r *mux.Router) {
-					r.PathPrefix("/emailcode/").Handler(http.StripPrefix("/emailcode", Email(log, rnd)))
+					r.PathPrefix("/emailcode/").Handler(http.StripPrefix("/emailcode", Email(log, users, rnd)))
 				},
 			},
 			{

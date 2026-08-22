@@ -8,8 +8,8 @@ import (
 var ErrUnknownAlgorithm = hashutil.ErrUnknownAlgorithm
 
 // HashPassword generates a bcrypt hash of the password at bcrypt's default
-// cost. It is for hashes that have no service behind them: seeding a
-// staticusers file, or a test fixture.
+// cost. It is for hashes that have no service behind them: seeding a test
+// fixture or a bootstrap account.
 //
 // For an account in a user store, hash through service/password instead. The
 // cost is a deployment setting, and a helper with its own default is how the

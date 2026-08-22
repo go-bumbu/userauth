@@ -103,8 +103,7 @@ func (m PasswordMethod) logger() *slog.Logger {
 // --- totp ---
 
 // TOTPFactor is the authenticator-app factor this engine consumes; alias of
-// service/totp.Verifier. *totp.Service implements it, and totp.FromGetter
-// adapts read-only stores that expose a secret through service/totp.TOTPGetter.
+// service/totp.Verifier, implemented by *totp.Service.
 type TOTPFactor = totpsvc.Verifier
 
 // TOTPMethod verifies an authenticator-app code. Code validation and enrolment

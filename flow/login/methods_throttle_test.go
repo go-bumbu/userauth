@@ -7,7 +7,6 @@ import (
 
 	"github.com/go-bumbu/userauth/flow/login"
 	throttlememory "github.com/go-bumbu/userauth/service/throttle/store/memory"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
 )
 
 // tightThrottle delays from the very first failure, for hours: one wrong
@@ -128,6 +127,6 @@ func TestTOTPMethod_ThrottleStoreErrorIsInternal(t *testing.T) {
 }
 
 // fixtureUsers returns the same static user set the flow fixtures use.
-func fixtureUsers() *staticusers.Users {
+func fixtureUsers() *fakeUsers {
 	return newFixture(nil).users
 }

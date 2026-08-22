@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
 	"github.com/go-bumbu/userauth/demo/internal/deliver"
 	"github.com/go-bumbu/userauth/demo/web"
@@ -15,7 +16,6 @@ import (
 	flowmemory "github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
 	"github.com/gorilla/mux"
 	"github.com/gorilla/securecookie"
 )
@@ -29,22 +29,18 @@ const basePath = "/emailcode"
 // rendering. The login flow itself — issue code, anti-enumeration, verify,
 // session — lives in loginflow.Flow.
 type emailLoginApp struct {
-	rnd   *web.Renderer
-	users staticusers.Users
-	flow  *loginflow.Flow
-	board *deliver.Board
+	rnd       *web.Renderer
+	users     userauth.UserGetter
+	addresses []string
+	flow      *loginflow.Flow
+	board     *deliver.Board
 }
 
 // Email demonstrates passwordless email-code login persisted in a cookie
 // session, built on loginflow with a single-factor email policy. The demo
 // supplies a Deliverer that shows the code on the verify page instead of
 // emailing it.
-func Email(log *slog.Logger, rnd *web.Renderer) http.Handler {
-	users := staticusers.Users{Users: []staticusers.User{
-		{Id: "admin@example.com", Enabled: true},
-		{Id: "demo@example.com", Enabled: true},
-	}}
-
+func Email(log *slog.Logger, users userauth.UserGetter, rnd *web.Renderer) http.Handler {
 	codes := verificationcode.NewService(csmemory.New(), verificationcode.Opts{
 		CodeLength: 6,
 		Expiry:     10 * time.Minute,
@@ -68,12 +64,13 @@ func Email(log *slog.Logger, rnd *web.Renderer) http.Handler {
 	}
 
 	app := &emailLoginApp{
-		rnd:   rnd,
-		users: users,
-		board: deliver.NewBoard(),
+		rnd:       rnd,
+		users:     users,
+		addresses: []string{"admin@example.com", "demo@example.com"},
+		board:     deliver.NewBoard(),
 	}
 	app.flow = &loginflow.Flow{
-		Users: &app.users,
+		Users: app.users,
 		Methods: []loginflow.Method{
 			// a real deployment would wire an SMTP deliverer instead of the board
 			loginflow.EmailCodeMethod(codes, app.board),
@@ -162,7 +159,7 @@ func (a *emailLoginApp) protected(w http.ResponseWriter, r *http.Request) {
 // renderLogin renders the login form with the allow-listed addresses and an optional error.
 func (a *emailLoginApp) renderLogin(w http.ResponseWriter, r *http.Request, email, errMsg string) {
 	a.rnd.Render(w, r, "emailcode_login.tmpl.html", map[string]any{
-		"Emails": a.addresses(),
+		"Emails": a.addresses,
 		"Email":  email,
 		"Error":  errMsg,
 	})
@@ -179,13 +176,4 @@ func (a *emailLoginApp) renderVerify(w http.ResponseWriter, r *http.Request, ema
 		data["Error"] = errMsg
 	}
 	a.rnd.Render(w, r, "emailcode_verify.tmpl.html", data)
-}
-
-// addresses returns the demo's allow-listed email addresses, shown in the login form.
-func (a *emailLoginApp) addresses() []string {
-	addrs := make([]string, 0, len(a.users.Users))
-	for _, u := range a.users.Users {
-		addrs = append(addrs, u.Id)
-	}
-	return addrs
 }

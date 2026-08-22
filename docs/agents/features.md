@@ -41,7 +41,7 @@ check here and in TODO.md — several gaps are known and have a chosen direction
 
 | Feature | Status | Notes |
 |---|---|---|
-| TOTP (authenticator app) | Implemented | `service/totp` — enrolment (`Enroll`/`Confirm`/`Pending`/`Disable`), validation (`Verify`, `Opts.Skew`), `otpauth://` URI + `QRPNG`, secrets optionally AES-256-GCM at rest via `Opts.Cipher`. Stores: `store/memory`, `service/totp/store/db`. Read-only stores adapt with `totp.FromGetter` |
+| TOTP (authenticator app) | Implemented | `service/totp` — enrolment (`Enroll`/`Confirm`/`Pending`/`Disable`), validation (`Verify`, `Opts.Skew`), `otpauth://` URI + `QRPNG`, secrets optionally AES-256-GCM at rest via `Opts.Cipher`. Stores: `store/memory`, `service/totp/store/db`. |
 | Recovery codes | Implemented | `service/recoverycodes` — `Issue` (default 6, bcrypt-hashed, plaintext once), `VerifyRecoveryCode` (single use), `Remaining`, `Clear`. Stores: `store/memory`, `service/recoverycodes/store/db` |
 | Email 2FA | Implemented | `service/verificationcode` — issue/verify; `service/secondfactor/store/db` — per-user enable flag; `service/verificationcode/deliver/smtp` + `deliver/file` — code delivery; consumer wires the service + delivery + frontend |
 | SMS 2FA | Implemented | same shape: `service/verificationcode` for codes, `service/secondfactor/store/db` for the flag; consumer wires delivery + frontend |
@@ -50,16 +50,14 @@ TOTP enrolment ships as a service, not as HTTP handlers: the ceremony is
 session-authenticated self-service, so the transport stays with the consumer —
 see `demo/examples/profile/totp.go` for the four-handler pattern.
 
-`SecondFactorProvider.AvailableSecondFactors` feeds the `SecondFactorAfter`
-policy: it reports which of totp/email/sms a user has enabled. `staticusers`
-implements it directly; compose a `secondfactor.Provider` from the satellite
-stores for the full setup (or use `preset.Full`).
+`login.SecondFactorProvider.AvailableSecondFactors` feeds the `SecondFactorAfter`
+policy: it reports which of totp/email/sms a user has enabled. Compose a
+`secondfactor.Provider` from the satellite stores (or use `preset.Full`).
 
-## Users (`service/user/`, `userstore/staticusers/`)
+## Users (`service/user/`)
 
 | Feature | Status | Notes |
 |---|---|---|
-| Static users (YAML/JSON) | Implemented | `staticusers` — read-only, no registration |
 | DB users (GORM) | Implemented | `service/user` + `service/user/store/db` — lifecycle (`userauth.UserGetter`, `user.Registrar` for plaintext registration), paginated `List`, `Bootstrap`, delete cascade. Owns `user_models` + `user_groups`; factor persistence lives in each service's own `store/db` |
 | In-memory users | Implemented | `service/user/store/memory` — the same `user.Store` contract, so a consumer can test a lifecycle without SQLite |
 | User registration | Implemented | `user.Registrar` hashes through `service/password` and delegates to `service/user`, which enforces the username format. The store never sees a plaintext password |

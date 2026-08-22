@@ -15,7 +15,6 @@ import (
 	"github.com/go-bumbu/userauth/internal/hashutil"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
 )
 
 // failingUsers simulates a broken user store: every lookup errors.
@@ -143,7 +142,7 @@ func TestJSONInternalErrors(t *testing.T) {
 	})
 
 	t.Run("totp store failure after the password step is 500", func(t *testing.T) {
-		users := &staticusers.Users{Users: []staticusers.User{
+		users := &fakeUsers{Users: []fakeUser{
 			{Id: "plain", HashPw: hashutil.MustHashPassword("plain-pw"), Enabled: true},
 		}}
 		j := handlers.NewPasswordTOTP(handlers.PasswordTOTPCfg{

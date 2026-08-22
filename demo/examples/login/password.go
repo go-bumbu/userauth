@@ -43,8 +43,8 @@ func Password(log *slog.Logger, users userauth.UserGetter, rnd *web.Renderer) ht
 
 	flow := &loginflow.Flow{
 		Users: users,
-		// static users are read-only, so no rehash store: their hashes live in
-		// the file that provisioned them
+		// the example holds only a UserGetter (no updater), so pass no rehash
+		// store: a weak-cost hash cannot be upgraded in place here
 		Methods: []loginflow.Method{loginflow.PasswordMethod{
 			Users:    users,
 			Password: passwords.New(log, nil),

@@ -6,6 +6,13 @@ and a `Session` type, held together only to dodge import cycles. It now holds
 **core vocabulary only**, and the behavioural interfaces live where they are
 consumed.
 
+> **Superseded in part:** the read-only user path was later removed entirely —
+> `userstore/staticusers`, `userauth.TOTPData`, `service/totp.TOTPGetter` and
+> `totp.FromGetter` are gone. Out-of-band/file-provisioned users are no longer
+> supported: use `service/user` (with `store/db` or `store/memory`) and, for TOTP,
+> `service/totp` enrolment. The rows below mentioning `TOTPData`/`TOTPGetter` name
+> them as they were at this migration.
+
 ## The governing rule
 
 > **One consumer → define the interface at that consumer. Many consumers across

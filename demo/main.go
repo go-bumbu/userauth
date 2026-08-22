@@ -8,14 +8,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
 	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/router"
 	"github.com/go-bumbu/userauth/demo/web"
 	"github.com/go-bumbu/userauth/preset"
 	"github.com/go-bumbu/userauth/service/session"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -28,22 +26,17 @@ func main() {
 		panic(fmt.Errorf("init store: %w", err))
 	}
 
-	staticUsers := &staticusers.Users{Users: []staticusers.User{
-		{Id: "admin", HashPw: userauth.MustHashPassword("admin"), Enabled: true},
-		{Id: "demo", HashPw: userauth.MustHashPassword("demo"), Enabled: true},
-	}}
-
 	mfaSvc, err := mfa.New(logger, stores)
 	if err != nil {
 		panic(fmt.Errorf("init second factors: %w", err))
 	}
 
 	handler := router.New(router.Cfg{
-		Logger:      logger,
-		Stores:      stores,
-		MFA:         mfaSvc,
-		StaticUsers: staticUsers,
-		Web:         web.New(),
+		Logger: logger,
+		Stores: stores,
+		MFA:    mfaSvc,
+		Users:  stores.Users,
+		Web:    web.New(),
 	})
 
 	port := os.Getenv("DEMO_PORT")

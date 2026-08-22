@@ -24,8 +24,7 @@ type PasswordTOTPCfg struct {
 	// when TOTP is set.
 	Attempts login.AttemptStore
 	// TOTP enables an authenticator second factor for users that have one
-	// enrolled. Pass a *totp.Service, or totp.FromGetter(store) for a
-	// read-only user store. Nil means password-only login.
+	// enrolled. Pass a *totp.Service. Nil means password-only login.
 	TOTP login.TOTPFactor
 	// Recovery optionally lets a recovery code stand in for the TOTP code.
 	Recovery login.RecoveryCodeVerifier

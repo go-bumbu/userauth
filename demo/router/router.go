@@ -18,11 +18,11 @@ import (
 )
 
 type Cfg struct {
-	Logger      *slog.Logger        // structured logger handed to every example
-	Stores      preset.Stores       // the full GORM setup, used by profile, register, admin
-	MFA         mfa.Services        // TOTP + recovery code services over Users, shared by profile and the login API
-	StaticUsers userauth.UserGetter // static (in-memory) credentials, used by basicauth, headerauth + passwordlogin
-	Web         *web.Renderer       // server-side template renderer and static-asset server
+	Logger *slog.Logger        // structured logger handed to every example
+	Stores preset.Stores       // the full GORM setup, used by profile, register, admin
+	MFA    mfa.Services        // TOTP + recovery code services over Users, shared by profile and the login API
+	Users  userauth.UserGetter // the user directory, used by the auth + password-login examples
+	Web    *web.Renderer       // server-side template renderer and static-asset server
 }
 
 // New assembles the demo: each library aspect contributes a Section that both
@@ -30,8 +30,8 @@ type Cfg struct {
 // the same section data, so it always reflects what is actually mounted.
 func New(cfg Cfg) http.Handler {
 	sections := []examples.Section{
-		auth.Section(cfg.Logger, cfg.StaticUsers, cfg.Web),
-		login.Section(cfg.Logger, cfg.StaticUsers, cfg.Stores, cfg.MFA, cfg.Web),
+		auth.Section(cfg.Logger, cfg.Users, cfg.Web),
+		login.Section(cfg.Logger, cfg.Users, cfg.Stores, cfg.MFA, cfg.Web),
 		register.Section(cfg.Logger, cfg.Stores, cfg.Web),
 		profile.Section(cfg.Logger, cfg.Stores, cfg.MFA, cfg.Web),
 		admin.Section(cfg.Logger, cfg.Stores.Users, cfg.Stores.Registrar, cfg.Web),

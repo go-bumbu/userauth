@@ -27,7 +27,6 @@ flow/                    engines: multi-step flows that establish credentials
   login/                 login engine (handlers/, attemptstore/{memory,cookie,db})
   register/              registration engine (handlers/, pendingstore/{memory,cookie,db},
                          invite/{memory,db})
-userstore/staticusers/   read-only user store from YAML/JSON; no lifecycle, no service
 service/user/            identity lifecycle: login-ID format, UUID minting, defaultEnabled,
   store/{memory,db}/       Bootstrap, list caps, delete cascade, Registrar
   storetest/               db owns user_models + user_groups
@@ -71,7 +70,7 @@ Placement rules (they generated this tree; new packages should follow them):
 5. **Engines remember between requests; authenticators decide fresh per
    request.** New multi-step thing → `flow/`; new credential check → `auth/`.
 
-- **`userauth.go` is the domain core**: `User`, `TOTPData`, `SecondFactor`, all
+- **`userauth.go` is the domain core**: `User`, `SecondFactor`, all
   capability interfaces, `ErrUserNotFound`/`ErrUserDisabled`. No HTTP.
 - **`flow/login` (package `login`) is the only login engine.** The old fixed
   login handlers and the `pendinglogin` package were removed in the
@@ -99,10 +98,11 @@ Placement rules (they generated this tree; new packages should follow them):
   satisfies `UserLogin` implicitly).
 - **Read/write split**: login consumes small read-only interfaces, each defined
   at its consumer — `userauth.UserGetter` (the one interface shared widely enough
-  to stay in the root vocabulary), plus `service/totp.TOTPGetter`,
-  `flow/login.SecondFactorProvider` and `flow/login.RecoveryCodeVerifier`. There
-  are no root write interfaces: user configuration is the concrete `*user.Service`
-  and `user.Registrar`. Credential *lifecycles* (TOTP enrolment, recovery codes,
+  to stay in the root vocabulary), plus `flow/login.SecondFactorProvider` and
+  `flow/login.RecoveryCodeVerifier`; the TOTP factor is `service/totp.Verifier`,
+  implemented by `*totp.Service`. There are no root write interfaces: user
+  configuration is the concrete `*user.Service` and `user.Registrar`. Credential
+  *lifecycles* (TOTP enrolment, recovery codes,
   PATs, verification codes) are not store interfaces at all — they are services
   with their own persistence interfaces.
 - **Transport-agnostic core**: the login engine works on user IDs,
@@ -157,8 +157,6 @@ validation in `flow/login`. Now:
     blindly without turning a missing factor into a 500.
   - `QRPNG(uri, size)` renders the URI as a PNG; it validates the `otpauth`
     scheme itself because `otp.NewKeyFromURL` accepts almost anything.
-  - `FromGetter(totp.TOTPGetter, skew)` adapts read-only stores
-    (`staticusers`) that hold a secret and have no enrolment lifecycle.
 - **`service/recoverycodes` owns the recovery factor**: generation, bcrypt
   hashing, how many a user gets (`Opts.Count`, default 6, max 20 — verification
   cost is linear in the count), and single-use consumption. `Issue` replaces the
@@ -186,9 +184,9 @@ validation in `flow/login`. Now:
 - **The write-side root interfaces are gone**: `TOTPConfigurator`,
   `RecoveryCodeConfigurator` and `RecoveryCodeCountGetter` were removed — enrolment
   and issuance are policy, so they live behind the services' own store
-  interfaces. `TOTPData` remains in the root vocabulary as a value type; the read
-  interface `TOTPGetter` now lives at its consumer `service/totp`, and
-  `RecoveryCodeVerifier` at `flow/login`.
+  interfaces. The read-only `TOTPData` value type and its `TOTPGetter` interface
+  were removed with the out-of-band TOTP path; `RecoveryCodeVerifier` lives at
+  `flow/login`.
 
 ## Verification codes: service = policy, store = persistence
 
@@ -229,7 +227,6 @@ root package in the 2026-08-03 restructure): `Service`, `CodeStore`,
 
 | Store | Package | Implements | Storage |
 |---|---|---|---|
-| Static users | `userstore/staticusers` | `userauth.UserGetter`, and structurally `totp.TOTPGetter` (wrap in `totp.FromGetter`), `login.RecoveryCodeVerifier`, `login.SecondFactorProvider` | In-memory from YAML/JSON, read-only |
 | DB users | `service/user` + `service/user/store/db` | `userauth.UserGetter` (service); `user.Registrar` for plaintext registration; `List`, `Bootstrap` | GORM; owns `user_models`, `user_groups` |
 | In-memory users | `service/user/store/memory` | the same `user.Store` contract | map; lets a consumer test a lifecycle without SQLite |
 
@@ -296,10 +293,6 @@ migration guide: [migration-service-user.md](migration-service-user.md).
   permits is the consuming application's business — so the service only normalizes
   (dedupe, drop empties, sort) and passes them through. A listing deliberately
   leaves `Groups` empty: it maps to `userauth.User`, which has none.
-- **`userstore/staticusers` still implements the read interfaces directly**, with no
-  service in front: read-only, no lifecycle. It satisfies `userauth.UserGetter` and
-  the login/totp factor interfaces structurally. Same asymmetry as `totp.TOTPGetter` +
-  `totp.FromGetter`, and deliberate.
 - **Guard tests** parse each package's own imports: `service/user` must not import
   `service/password` (the `Hasher`/`HashUpgrader` seam), and neither may import a
   factor service. The store-split of 2026-08-18 left that boundary true but
@@ -351,8 +344,8 @@ for every self-registered account, permanently and silently.
   requires `Password`. Both are deliberate compile breaks: a nil verifier that
   fell back to a default cost is exactly the bug above.
 - **The root helpers stay** (`userauth.HashPassword`, `MustHashPassword`,
-  `VerifyPassword`) for hashes with no service behind them — seeding a
-  `staticusers` file or a fixture — and their doc comments now say so.
+  `VerifyPassword`) for hashes with no service behind them — seeding a fixture or
+  a test account — and their doc comments now say so.
 
 ## Sessions: service = policy, store = persistence
 

@@ -8,7 +8,6 @@ import (
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/flow/login"
 	"github.com/go-bumbu/userauth/service/password"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -17,7 +16,7 @@ import (
 // a broken account record must not turn a login attempt into a 500, but it must
 // not disappear either.
 func TestPasswordMethodCorruptHashIsAFailedLoginNotAnError(t *testing.T) {
-	users := &staticusers.Users{Users: []staticusers.User{
+	users := &fakeUsers{Users: []fakeUser{
 		{Id: "broken", HashPw: "this is not a hash", Enabled: true},
 	}}
 	logs := &strings.Builder{}
@@ -40,7 +39,7 @@ func TestPasswordMethodCorruptHashIsAFailedLoginNotAnError(t *testing.T) {
 }
 
 func TestPasswordMethodRequiresPassword(t *testing.T) {
-	users := &staticusers.Users{Users: []staticusers.User{
+	users := &fakeUsers{Users: []fakeUser{
 		{Id: "bob", HashPw: userauth.MustHashPassword("secret"), Enabled: true},
 	}}
 
@@ -62,7 +61,7 @@ func TestPasswordMethodRequiresPassword(t *testing.T) {
 }
 
 func TestPasswordMethodVerifiesThroughTheService(t *testing.T) {
-	users := &staticusers.Users{Users: []staticusers.User{
+	users := &fakeUsers{Users: []fakeUser{
 		{Id: "bob", HashPw: userauth.MustHashPassword("secret"), Enabled: true},
 	}}
 	method := login.PasswordMethod{Users: users, Password: newPasswordService(t)}

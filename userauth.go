@@ -24,15 +24,6 @@ type UserGetter interface {
 	GetUserByLogin(loginID string) (User, error)
 }
 
-// TOTPData is a user's authenticator-app state as a read-only store reports it.
-// Stores that own an enrolment lifecycle do not use this: they persist through
-// service/totp.Store and the service owns generation, confirmation, and
-// encryption at rest.
-type TOTPData struct {
-	Enabled bool
-	Secret  string // the shared secret for TOTP generation
-}
-
 // SecondFactor is a kind of second factor that can be required at login.
 type SecondFactor string
 

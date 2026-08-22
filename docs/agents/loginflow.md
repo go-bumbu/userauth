@@ -35,8 +35,8 @@ Flow
   return `(false, nil)` for wrong input and reserve errors for internal
   failures.
 - **The engine holds no factor logic beyond the throttle.** `TOTPMethod` wraps a
-  `TOTPFactor` (`*totp.Service`, or `totp.FromGetter(store, skew)` for a
-  read-only store): code validation and enrolment state live in `service/totp`.
+  `TOTPFactor` (`*totp.Service`): code validation and enrolment state live in
+  `service/totp`.
   `RecoveryMethod` wraps a `login.RecoveryCodeVerifier`, satisfied by
   `*recoverycodes.Service`. `PasswordMethod` wraps a `PasswordVerifier`
   (`*password.Service`) — **required**, since a method that verifies on its own

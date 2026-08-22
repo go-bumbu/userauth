@@ -10,10 +10,8 @@ import (
 	"github.com/go-bumbu/userauth/flow/login"
 	"github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
 	"github.com/go-bumbu/userauth/internal/hashutil"
-	totpsvc "github.com/go-bumbu/userauth/service/totp"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
 	"github.com/pquerna/otp/totp"
 )
 
@@ -41,7 +39,7 @@ func (noopSession) LoginUser(_ *http.Request, _ http.ResponseWriter, userID stri
 // store. The engine rejects bad credentials with a zero Result and creates
 // the session exactly once, when the policy is satisfied.
 func Example() {
-	users := &staticusers.Users{Users: []staticusers.User{
+	users := &fakeUsers{Users: []fakeUser{
 		{Id: "bob", HashPw: hashutil.MustHashPassword("secret"), Enabled: true},
 	}}
 
@@ -74,22 +72,17 @@ func Example() {
 func Example_emailPlusTOTP() {
 	// in a real deployment the secret is provisioned during TOTP enrolment
 	key, _ := totp.Generate(totp.GenerateOpts{Issuer: "example", AccountName: "alice@example.com"})
-	users := &staticusers.Users{Users: []staticusers.User{
+	users := &fakeUsers{Users: []fakeUser{
 		{Id: "alice@example.com", Enabled: true, TOTPSecret: key.Secret()},
 	}}
 	codes := verificationcode.NewService(csmemory.New(), verificationcode.Opts{})
 	mail := &printDeliverer{}
 
-	// static users hold the secret themselves; FromGetter turns any
-	// service/totp.TOTPGetter into the factor the engine consumes (stores with an
-	// enrolment lifecycle pass a *totp.Service instead)
-	totpFactor, _ := totpsvc.FromGetter(users, 0)
-
 	flow := &login.Flow{
 		Users: users,
 		Methods: []login.Method{
 			login.EmailCodeMethod(codes, mail),
-			login.TOTPMethod{TOTP: totpFactor},
+			login.TOTPMethod{TOTP: totpFactor(users)},
 		},
 		Policy:   login.RequireAny(login.Chain{login.MethodEmail, login.MethodTOTP}),
 		Attempts: memory.New(),
@@ -124,22 +117,17 @@ func Example_emailPlusTOTP() {
 // plain email-code login: RequireAny is satisfied by whichever chain
 // completes first.
 func Example_alternativeChains() {
-	users := &staticusers.Users{Users: []staticusers.User{
+	users := &fakeUsers{Users: []fakeUser{
 		{Id: "bob", HashPw: hashutil.MustHashPassword("secret"), Enabled: true},
 	}}
 	codes := verificationcode.NewService(csmemory.New(), verificationcode.Opts{})
 	mail := &printDeliverer{}
 
-	// static users hold the secret themselves; FromGetter turns any
-	// service/totp.TOTPGetter into the factor the engine consumes (stores with an
-	// enrolment lifecycle pass a *totp.Service instead)
-	totpFactor, _ := totpsvc.FromGetter(users, 0)
-
 	flow := &login.Flow{
 		Users: users,
 		Methods: []login.Method{
 			login.PasswordMethod{Users: users, Password: mustPasswordService()},
-			login.TOTPMethod{TOTP: totpFactor},
+			login.TOTPMethod{TOTP: totpFactor(users)},
 			login.EmailCodeMethod(codes, mail),
 		},
 		Policy: login.RequireAny(
@@ -170,23 +158,18 @@ func Example_alternativeChains() {
 func ExampleSecondFactorAfter() {
 	// in a real deployment the secret is provisioned during TOTP enrolment
 	key, _ := totp.Generate(totp.GenerateOpts{Issuer: "example", AccountName: "careful"})
-	users := &staticusers.Users{Users: []staticusers.User{
+	users := &fakeUsers{Users: []fakeUser{
 		{Id: "plain", HashPw: hashutil.MustHashPassword("secret"), Enabled: true},
 		{Id: "careful", HashPw: hashutil.MustHashPassword("secret"), Enabled: true, TOTPSecret: key.Secret()},
 	}}
-
-	// static users hold the secret themselves; FromGetter turns any
-	// service/totp.TOTPGetter into the factor the engine consumes (stores with an
-	// enrolment lifecycle pass a *totp.Service instead)
-	totpFactor, _ := totpsvc.FromGetter(users, 0)
 
 	flow := &login.Flow{
 		Users: users,
 		Methods: []login.Method{
 			login.PasswordMethod{Users: users, Password: mustPasswordService()},
-			login.TOTPMethod{TOTP: totpFactor},
+			login.TOTPMethod{TOTP: totpFactor(users)},
 		},
-		// staticusers.Users satisfies login.SecondFactorProvider.
+		// fakeUsers satisfies login.SecondFactorProvider.
 		Policy:   login.SecondFactorAfter(login.MethodPassword, users),
 		Attempts: memory.New(),
 		Session:  noopSession{},

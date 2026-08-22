@@ -11,10 +11,8 @@ import (
 	"github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
 	"github.com/go-bumbu/userauth/internal/hashutil"
 	throttlememory "github.com/go-bumbu/userauth/service/throttle/store/memory"
-	totpsvc "github.com/go-bumbu/userauth/service/totp"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
 	"github.com/pquerna/otp/totp"
 )
 
@@ -27,16 +25,6 @@ var totpSecret = func() string {
 	}
 	return key.Secret()
 }()
-
-// totpFactor adapts a read-only user store into the TOTP factor the engine
-// consumes; enrolment-capable stores pass a *totp.Service instead.
-func totpFactor(users *staticusers.Users) login.TOTPFactor {
-	v, err := totpsvc.FromGetter(users, 0)
-	if err != nil {
-		panic(err)
-	}
-	return v
-}
 
 // captureDeliverer records the last delivered code instead of sending it.
 type captureDeliverer struct {
@@ -64,7 +52,7 @@ func (l *captureLogin) LoginUser(_ *http.Request, _ http.ResponseWriter, userID 
 
 type fixture struct {
 	flow      *login.Flow
-	users     *staticusers.Users
+	users     *fakeUsers
 	deliverer *captureDeliverer
 	session   *captureLogin
 }
@@ -73,7 +61,7 @@ type fixture struct {
 // users: "alice" (password+TOTP enrolled) and "bob" (password only, disabled
 // twin "carol"). The policy is supplied by the test.
 func newFixture(policy login.Policy) *fixture {
-	users := &staticusers.Users{Users: []staticusers.User{
+	users := &fakeUsers{Users: []fakeUser{
 		{Id: "alice", HashPw: hashutil.MustHashPassword("alice-pw"), Enabled: true, TOTPSecret: totpSecret},
 		{Id: "bob", HashPw: hashutil.MustHashPassword("bob-pw"), Enabled: true},
 		{Id: "carol", HashPw: hashutil.MustHashPassword("carol-pw"), Enabled: false},
