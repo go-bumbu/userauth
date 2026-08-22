@@ -81,7 +81,7 @@ func Example_emailPlusTOTP() {
 	mail := &printDeliverer{}
 
 	// static users hold the secret themselves; FromGetter turns any
-	// userauth.TOTPGetter into the factor the engine consumes (stores with an
+	// service/totp.TOTPGetter into the factor the engine consumes (stores with an
 	// enrolment lifecycle pass a *totp.Service instead)
 	totpFactor, _ := totpsvc.FromGetter(users, 0)
 
@@ -131,7 +131,7 @@ func Example_alternativeChains() {
 	mail := &printDeliverer{}
 
 	// static users hold the secret themselves; FromGetter turns any
-	// userauth.TOTPGetter into the factor the engine consumes (stores with an
+	// service/totp.TOTPGetter into the factor the engine consumes (stores with an
 	// enrolment lifecycle pass a *totp.Service instead)
 	totpFactor, _ := totpsvc.FromGetter(users, 0)
 
@@ -176,7 +176,7 @@ func ExampleSecondFactorAfter() {
 	}}
 
 	// static users hold the secret themselves; FromGetter turns any
-	// userauth.TOTPGetter into the factor the engine consumes (stores with an
+	// service/totp.TOTPGetter into the factor the engine consumes (stores with an
 	// enrolment lifecycle pass a *totp.Service instead)
 	totpFactor, _ := totpsvc.FromGetter(users, 0)
 
@@ -186,7 +186,7 @@ func ExampleSecondFactorAfter() {
 			login.PasswordMethod{Users: users, Password: mustPasswordService()},
 			login.TOTPMethod{TOTP: totpFactor},
 		},
-		// staticusers.Users implements userauth.SecondFactorProvider.
+		// staticusers.Users satisfies login.SecondFactorProvider.
 		Policy:   login.SecondFactorAfter(login.MethodPassword, users),
 		Attempts: memory.New(),
 		Session:  noopSession{},

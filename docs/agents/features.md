@@ -60,12 +60,12 @@ stores for the full setup (or use `preset.Full`).
 | Feature | Status | Notes |
 |---|---|---|
 | Static users (YAML/JSON) | Implemented | `staticusers` — read-only, no registration |
-| DB users (GORM) | Implemented | `service/user` + `service/user/store/db` — lifecycle (`UserGetter`, `UserUpdater`, `user.Registrar` for `UserRegistrar`), paginated `List`, `Bootstrap`, delete cascade. Owns `user_models` + `user_groups`; factor persistence lives in each service's own `store/db` |
+| DB users (GORM) | Implemented | `service/user` + `service/user/store/db` — lifecycle (`userauth.UserGetter`, `user.Registrar` for plaintext registration), paginated `List`, `Bootstrap`, delete cascade. Owns `user_models` + `user_groups`; factor persistence lives in each service's own `store/db` |
 | In-memory users | Implemented | `service/user/store/memory` — the same `user.Store` contract, so a consumer can test a lifecycle without SQLite |
-| User registration | Implemented | `user.Registrar` implements `UserRegistrar`: it hashes through `service/password` and delegates to `service/user`, which enforces the username format. The store never sees a plaintext password |
+| User registration | Implemented | `user.Registrar` hashes through `service/password` and delegates to `service/user`, which enforces the username format. The store never sees a plaintext password |
 | Password policy | Implemented | `service/password` — `Opts.MinLength` (characters) + `Opts.Validators` for breach lists and the like; `register.Flow.Password` and the profile example render the message |
 | bcrypt cost migration | Implemented | `service/password` re-hashes on a successful `Verify` when the stored hash is cheaper than `Opts.Cost`, writing through `Opts.Rehash`; only ever raises the cost, and a failed write never fails the login |
-| Username format policy | Implemented | `UsernameFormat` (any/email/plain), `ValidateLoginID`, enforced by `service/user` on create **and** on `SetLoginID` |
+| Username format policy | Implemented | `loginid.Format` (any/email/plain), `loginid.Validate`, enforced by `service/user` on create **and** on `SetLoginID` |
 | Pending email change | Store only | `flow/emailchange` — `Store.Set`/`Get`/`Consume` over `user_pending_email_changes` (caller hashes the code), with memory and GORM implementations. The request → verify → apply **engine is not implemented** |
 
 ## Verification codes and delivery

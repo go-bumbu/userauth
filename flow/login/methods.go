@@ -104,7 +104,7 @@ func (m PasswordMethod) logger() *slog.Logger {
 
 // TOTPFactor is the authenticator-app factor this engine consumes; alias of
 // service/totp.Verifier. *totp.Service implements it, and totp.FromGetter
-// adapts read-only stores that expose a secret through userauth.TOTPGetter.
+// adapts read-only stores that expose a secret through service/totp.TOTPGetter.
 type TOTPFactor = totpsvc.Verifier
 
 // TOTPMethod verifies an authenticator-app code. Code validation and enrolment
@@ -137,10 +137,16 @@ func (m TOTPMethod) Verify(userID, input string) (bool, error) {
 
 // --- recovery ---
 
+// RecoveryCodeVerifier verifies a recovery code at login, consuming it on
+// success. Separate from TOTP: recovery codes can back any primary factor.
+type RecoveryCodeVerifier interface {
+	VerifyRecoveryCode(userID, code string) (bool, error)
+}
+
 // RecoveryMethod verifies a single-use recovery code. Throttle should be set
 // outside of tests: recovery codes are a small fixed set of short strings.
 type RecoveryMethod struct {
-	Codes    userauth.RecoveryCodeVerifier
+	Codes    RecoveryCodeVerifier
 	Throttle *Throttle
 }
 

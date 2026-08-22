@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/go-bumbu/userauth"
+	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/user"
 	"github.com/go-bumbu/userauth/service/user/store/memory"
 	"github.com/google/uuid"
@@ -106,17 +107,17 @@ func TestCreateUserMintsAUUIDv7(t *testing.T) {
 
 func TestCreateUserValidatesLoginID(t *testing.T) {
 	tests := map[string]struct {
-		format  userauth.UsernameFormat
+		format  loginid.Format
 		loginID string
 		wantErr bool
 	}{
-		"email format rejects a plain name":    {userauth.UsernameFormatEmail, "bob", true},
-		"email format accepts an address":      {userauth.UsernameFormatEmail, "bob@example.com", false},
-		"plain format rejects an address":      {userauth.UsernameFormatPlain, "bob@example.com", true},
-		"plain format accepts a plain name":    {userauth.UsernameFormatPlain, "bob", false},
-		"any format accepts a plain name":      {userauth.UsernameFormatAny, "bob", false},
-		"any format accepts an address":        {userauth.UsernameFormatAny, "bob@example.com", false},
-		"an empty login ID is always rejected": {userauth.UsernameFormatAny, "", true},
+		"email format rejects a plain name":    {loginid.Email, "bob", true},
+		"email format accepts an address":      {loginid.Email, "bob@example.com", false},
+		"plain format rejects an address":      {loginid.Plain, "bob@example.com", true},
+		"plain format accepts a plain name":    {loginid.Plain, "bob", false},
+		"any format accepts a plain name":      {loginid.Any, "bob", false},
+		"any format accepts an address":        {loginid.Any, "bob@example.com", false},
+		"an empty login ID is always rejected": {loginid.Any, "", true},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -311,7 +312,7 @@ func TestListAndCount(t *testing.T) {
 }
 
 func TestSetLoginIDRevalidatesFormat(t *testing.T) {
-	svc, _ := newService(t, user.Opts{UsernameFormat: userauth.UsernameFormatEmail})
+	svc, _ := newService(t, user.Opts{UsernameFormat: loginid.Email})
 	created, err := svc.CreateUser(user.Draft{LoginID: "alice@example.com", PasswordHash: hashOf(t, "pw")})
 	if err != nil {
 		t.Fatalf("CreateUser: %v", err)

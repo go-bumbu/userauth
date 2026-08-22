@@ -4,6 +4,11 @@ Breaking change, 2026-08-18. `userstore/userdb` no longer owns factor or token
 tables. Import paths and wiring change; **the tables it kept need no data
 migration** — same names, same columns, no foreign keys.
 
+> **Later updated** by the [root-vocabulary refactor](migration-userauth-vocabulary.md):
+> `userauth.SecondFactorProvider` moved to `flow/login`, `TOTPGetter` to
+> `service/totp`, and `RecoveryCodeVerifier` to `flow/login`. References below to
+> those as `userauth.*` name them as they were at this migration.
+
 ## Fastest path: keep the full feature set
 
 Replace `userdb.New(db, opts)` with `preset.Full(db, opts)`:

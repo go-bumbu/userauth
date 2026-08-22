@@ -27,7 +27,7 @@ import (
 const recoveryBasePath = "/recovery"
 
 // recoveryStore adds single-use recovery codes to the static user store,
-// implementing userauth.RecoveryCodeVerifier for loginflow.RecoveryMethod.
+// satisfying flow/login's RecoveryCodeVerifier for its RecoveryMethod.
 // The demo keeps the codes in plaintext so it can display them; a real store
 // keeps only hashes (see service/recoverycodes and the profile example).
 type recoveryStore struct {

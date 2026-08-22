@@ -28,7 +28,7 @@ type PasswordTOTPCfg struct {
 	// read-only user store. Nil means password-only login.
 	TOTP login.TOTPFactor
 	// Recovery optionally lets a recovery code stand in for the TOTP code.
-	Recovery userauth.RecoveryCodeVerifier
+	Recovery login.RecoveryCodeVerifier
 	// Throttle slows down repeated wrong TOTP/recovery guesses, and (via
 	// login.ThrottleGuard) wrong passwords per login identifier. Nil gets an
 	// in-memory throttle with the package defaults — per-instance state, so

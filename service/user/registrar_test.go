@@ -4,7 +4,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/service/password"
 	"github.com/go-bumbu/userauth/service/user"
 	"golang.org/x/crypto/bcrypt"
@@ -63,11 +62,10 @@ func TestRegistrarCreateHashesAtTheConfiguredCost(t *testing.T) {
 	}
 }
 
-func TestRegistrarImplementsTheRootVocabulary(t *testing.T) {
+func TestRegistrarCreate(t *testing.T) {
 	reg, _, _ := newRegistrar(t, bcrypt.MinCost, user.Opts{})
-	var registrar userauth.UserRegistrar = reg
-	if err := registrar.Create("alice", "pw"); err != nil {
-		t.Errorf("Create through userauth.UserRegistrar: %v", err)
+	if err := reg.Create("alice", "pw"); err != nil {
+		t.Errorf("Registrar.Create: %v", err)
 	}
 }
 

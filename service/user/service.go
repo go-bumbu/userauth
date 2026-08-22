@@ -8,15 +8,13 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/internal/hashutil"
+	"github.com/go-bumbu/userauth/loginid"
 	"github.com/google/uuid"
 )
 
-// Ensure the service answers the root vocabulary, so every consumer of the
-// interfaces compiles unchanged when a store is replaced by this service.
-var (
-	_ userauth.UserGetter  = (*Service)(nil)
-	_ userauth.UserUpdater = (*Service)(nil)
-)
+// Ensure the service answers the root vocabulary, so every consumer of
+// UserGetter compiles unchanged when a store is replaced by this service.
+var _ userauth.UserGetter = (*Service)(nil)
 
 // Defaults for pagination. The cap exists so that one caller asking for
 // everything cannot turn a listing endpoint into a full table scan.
@@ -34,7 +32,7 @@ const (
 // with NewService.
 type Service struct {
 	store          Store
-	format         userauth.UsernameFormat
+	format         loginid.Format
 	defaultEnabled bool
 	listLimit      int
 	listMax        int
@@ -49,7 +47,7 @@ type Opts struct {
 	// UsernameFormat is the policy for login identifiers — email, plain, or any
 	// (the default). It is enforced when an account is created and when its login
 	// ID changes.
-	UsernameFormat userauth.UsernameFormat
+	UsernameFormat loginid.Format
 
 	// DefaultEnabled makes accounts created without an explicit Enabled flag
 	// usable immediately. Off by default: an account nobody vetted should not be
@@ -179,7 +177,7 @@ func (s *Service) record(d Draft) (Record, error) {
 	if d.LoginID == "" {
 		return Record{}, errors.New("user: login ID cannot be empty")
 	}
-	if err := userauth.ValidateLoginID(d.LoginID, s.format); err != nil {
+	if err := loginid.Validate(d.LoginID, s.format); err != nil {
 		return Record{}, err
 	}
 	if d.PasswordHash == "" {
@@ -306,20 +304,20 @@ func (s *Service) SetLoginID(userID, newLoginID string) error {
 	if newLoginID == "" {
 		return errors.New("user: login ID cannot be empty")
 	}
-	if err := userauth.ValidateLoginID(newLoginID, s.format); err != nil {
+	if err := loginid.Validate(newLoginID, s.format); err != nil {
 		return err
 	}
 	return s.store.Update(userID, Patch{LoginID: &newLoginID})
 }
 
-// SetPrimaryEmail implements userauth.UserUpdater. Changing the address clears
+// SetPrimaryEmail changes the primary email address. Changing the address clears
 // its verified flag in the same write, so the two can never disagree.
 func (s *Service) SetPrimaryEmail(userID, email string) error {
 	verified := false
 	return s.store.Update(userID, Patch{PrimaryEmail: &email, PrimaryEmailVerified: &verified})
 }
 
-// SetPrimaryEmailVerified implements userauth.UserUpdater.
+// SetPrimaryEmailVerified sets the primary email's verified flag.
 func (s *Service) SetPrimaryEmailVerified(userID string, verified bool) error {
 	return s.store.Update(userID, Patch{PrimaryEmailVerified: &verified})
 }
@@ -359,7 +357,7 @@ func (s *Service) revokeSessions(userID, reason string) error {
 	return nil
 }
 
-// SetEnabled implements userauth.UserUpdater. Disabling an account also revokes
+// SetEnabled enables or disables the account. Disabling an account also revokes
 // its sessions through Opts.OnCredentialChange: a session is not
 // re-authenticated per request, so without this a disabled user would keep
 // working until their session expired.

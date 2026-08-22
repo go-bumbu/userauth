@@ -7,10 +7,6 @@ import (
 	"github.com/go-bumbu/userauth"
 )
 
-// Registrar answers the root registration vocabulary, so a consumer that only
-// knows userauth.UserRegistrar keeps working.
-var _ userauth.UserRegistrar = Registrar{}
-
 // Registrar adds plaintext-password convenience on top of the identity service:
 // it hashes with the password service and delegates. It exists so that exactly one
 // type in the library turns a plaintext password into a hash, and it is not the
@@ -31,9 +27,8 @@ func (r Registrar) check() error {
 	return nil
 }
 
-// Create implements userauth.UserRegistrar: it creates an account from a login ID
-// and a plaintext password, applying the service's login-ID format and its
-// default enabled state.
+// Create creates an account from a login ID and a plaintext password, applying
+// the service's login-ID format and its default enabled state.
 func (r Registrar) Create(loginID string, pw string) error {
 	_, err := r.CreateUser(Draft{LoginID: loginID, Password: pw})
 	return err

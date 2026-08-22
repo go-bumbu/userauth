@@ -1,0 +1,67 @@
+# Migrating to the leaned-out root vocabulary
+
+Breaking change, 2026-08-22 (pre-1.0). The root `userauth` package had accreted
+into a grab-bag — value types, behavioural interfaces, login-ID policy functions
+and a `Session` type, held together only to dodge import cycles. It now holds
+**core vocabulary only**, and the behavioural interfaces live where they are
+consumed.
+
+## The governing rule
+
+> **One consumer → define the interface at that consumer. Many consumers across
+> unrelated package trees + a small implementer set → keep it as shared
+> vocabulary. Value types are always shared vocabulary. Producers return concrete
+> types.**
+
+This is the `io.Reader` precedent stated precisely: a genuinely universal read
+role lives once, in a common package; everything with a single natural consumer
+lives at that consumer. It is the rule to apply to any future addition to
+`userauth` — not a case-by-case taste call.
+
+## What `userauth` holds now
+
+Core vocabulary: the value types (`User`, `Session`, `TOTPData`, `SecondFactor`
++ its consts), the sentinel errors (`ErrUserNotFound`, `ErrUserDisabled`), the one
+cross-cutting capability interface `UserGetter`, and the password convenience
+facade in `hash.go` (`HashPassword`, `MustHashPassword`, `VerifyPassword`,
+`ErrUnknownAlgorithm`).
+
+## What moved or went away
+
+| Symbol | Before | After |
+|---|---|---|
+| `UserGetter` | `userauth` | **unchanged** — the one shared interface (4 consumer trees, one real implementer) |
+| `User`, `Session`, `TOTPData`, `SecondFactor` (+consts) | `userauth` | **unchanged** — shared value types |
+| `ErrUserNotFound`, `ErrUserDisabled` | `userauth` | **unchanged** |
+| `hash.go` helpers | `userauth` | **unchanged** — kept as a deliberate no-service convenience facade |
+| `TOTPGetter` | `userauth` | moved to `service/totp` (its only consumer, `FromGetter`) |
+| `SecondFactorProvider` | `userauth` | moved to `flow/login` (its only consumer, `SecondFactorAfter`) |
+| `RecoveryCodeVerifier` | `userauth` | moved to `flow/login` (its only consumer, `RecoveryMethod`) |
+| `UsernameFormat` (+consts, `String`), `ParseUsernameFormat`, `ValidateLoginID` | `userauth` | moved to the new leaf `loginid` package, de-stuttered |
+| `UserRegistrar` | `userauth` | **removed** — nothing consumed it; use the concrete `user.Registrar` |
+| `UserUpdater` | `userauth` | **removed** — nothing consumed it; use the concrete `*user.Service` |
+
+The `loginid` renames: `UsernameFormat`→`loginid.Format`, `UsernameFormatAny/Email/Plain`→
+`loginid.Any/Email/Plain`, `ParseUsernameFormat`→`loginid.ParseFormat`,
+`ValidateLoginID`→`loginid.Validate`.
+
+## What a caller changes
+
+- Replace `userauth.UsernameFormat*` with `loginid.*` and import
+  `github.com/go-bumbu/userauth/loginid`. (The `Opts.UsernameFormat` **field** name
+  is unchanged; only its type is now `loginid.Format`.)
+- If you named `userauth.TOTPGetter` / `SecondFactorProvider` /
+  `RecoveryCodeVerifier` in your own code, name `totp.TOTPGetter` /
+  `login.SecondFactorProvider` / `login.RecoveryCodeVerifier` instead.
+  Implementations need no change — they satisfy these structurally.
+- If you referenced `userauth.UserRegistrar` / `userauth.UserUpdater`, use the
+  concrete `user.Registrar` / `*user.Service` (or declare the one-method interface
+  you actually need at your call site).
+
+## Note on the assertions
+
+The producer-side `var _ userauth.X = ...` interface-satisfaction assertions were
+dropped rather than repointed: making a producer (e.g. `service/secondfactor`,
+`userstore/staticusers`) import a consumer to name its interface is the coupling
+this refactor removes. Satisfaction is enforced where the concretes are wired
+(`preset`, the demo) and in the consumers' example/`_test` packages.

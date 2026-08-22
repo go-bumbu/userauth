@@ -9,7 +9,8 @@ This file distills the design decisions made across the documents in
 them. The superpowers docs are historical records — where they contradict this
 file or the code, the code wins (naming in particular has moved on; see below).
 
-Related agent docs: [loginflow.md](loginflow.md) (the login engine internals),
+Related agent docs: [packages.md](packages.md) (one-line map of every
+package), [loginflow.md](loginflow.md) (the login engine internals),
 [register.md](register.md) (the registration engine and invites),
 [features.md](features.md) (feature status), [testing.md](testing.md),
 [releasing.md](releasing.md).
@@ -37,7 +38,7 @@ flow/emailchange/        pending email change store (the engine is still missing
   store/{memory,db}/
 preset/                  one-call bundle of every GORM store plus the user and
                          password services, with the delete cascade wired
-service/secondfactor/    composes SecondFactorProvider from per-factor availability;
+service/secondfactor/    composes login.SecondFactorProvider from per-factor availability;
   store/{memory,db}/       Flags store for factors that are a user preference
 service/totp/            authenticator-app service
   store/{memory,db}/
@@ -96,13 +97,14 @@ Placement rules (they generated this tree; new packages should follow them):
   interface declared where it is consumed, not where it is implemented
   (e.g. `flow/login` defines `UserLogin` and `AttemptStore`; `cookieauth.Manager`
   satisfies `UserLogin` implicitly).
-- **Read/write split**: login uses read-only interfaces (`UserGetter`,
-  `TOTPGetter`, `RecoveryCodeVerifier`, `CodeVerifier`, `SecondFactorProvider`);
-  user configuration uses separate write interfaces (`UserRegistrar`,
-  `UserUpdater`) so read-only stores can still participate in login. Credential
-  *lifecycles* (TOTP enrolment, recovery codes, PATs, verification codes) are
-  not store interfaces at all — they are services with their own persistence
-  interfaces.
+- **Read/write split**: login consumes small read-only interfaces, each defined
+  at its consumer — `userauth.UserGetter` (the one interface shared widely enough
+  to stay in the root vocabulary), plus `service/totp.TOTPGetter`,
+  `flow/login.SecondFactorProvider` and `flow/login.RecoveryCodeVerifier`. There
+  are no root write interfaces: user configuration is the concrete `*user.Service`
+  and `user.Registrar`. Credential *lifecycles* (TOTP enrolment, recovery codes,
+  PATs, verification codes) are not store interfaces at all — they are services
+  with their own persistence interfaces.
 - **Transport-agnostic core**: the login engine works on user IDs,
   passwords and codes; HTTP lives in transports (`flow/login/handlers`).
 
@@ -155,13 +157,13 @@ validation in `flow/login`. Now:
     blindly without turning a missing factor into a 500.
   - `QRPNG(uri, size)` renders the URI as a PNG; it validates the `otpauth`
     scheme itself because `otp.NewKeyFromURL` accepts almost anything.
-  - `FromGetter(userauth.TOTPGetter, skew)` adapts read-only stores
+  - `FromGetter(totp.TOTPGetter, skew)` adapts read-only stores
     (`staticusers`) that hold a secret and have no enrolment lifecycle.
 - **`service/recoverycodes` owns the recovery factor**: generation, bcrypt
   hashing, how many a user gets (`Opts.Count`, default 6, max 20 — verification
   cost is linear in the count), and single-use consumption. `Issue` replaces the
   whole set, so it doubles as regenerate. It implements
-  `userauth.RecoveryCodeVerifier`, so `login.RecoveryMethod` consumes it
+  `login.RecoveryCodeVerifier`, so `login.RecoveryMethod` consumes it
   unchanged.
 - **Both `Store` interfaces are pure persistence** and see only opaque strings:
   `totp.Store` is Get/Set/Delete over a `Record{Secret, KeyID, Enabled}`;
@@ -184,8 +186,9 @@ validation in `flow/login`. Now:
 - **The write-side root interfaces are gone**: `TOTPConfigurator`,
   `RecoveryCodeConfigurator` and `RecoveryCodeCountGetter` were removed — enrolment
   and issuance are policy, so they live behind the services' own store
-  interfaces. `TOTPData` / `TOTPGetter` remain for read-only stores, and
-  `RecoveryCodeVerifier` remains as the login-side interface.
+  interfaces. `TOTPData` remains in the root vocabulary as a value type; the read
+  interface `TOTPGetter` now lives at its consumer `service/totp`, and
+  `RecoveryCodeVerifier` at `flow/login`.
 
 ## Verification codes: service = policy, store = persistence
 
@@ -226,8 +229,8 @@ root package in the 2026-08-03 restructure): `Service`, `CodeStore`,
 
 | Store | Package | Implements | Storage |
 |---|---|---|---|
-| Static users | `userstore/staticusers` | `UserGetter`, `TOTPGetter` (wrap in `totp.FromGetter`), `RecoveryCodeVerifier`, `SecondFactorProvider` | In-memory from YAML/JSON, read-only |
-| DB users | `service/user` + `service/user/store/db` | `UserGetter`, `UserUpdater` (service), `UserRegistrar` (`user.Registrar`), `List`, `Bootstrap` | GORM; owns `user_models`, `user_groups` |
+| Static users | `userstore/staticusers` | `userauth.UserGetter`, and structurally `totp.TOTPGetter` (wrap in `totp.FromGetter`), `login.RecoveryCodeVerifier`, `login.SecondFactorProvider` | In-memory from YAML/JSON, read-only |
+| DB users | `service/user` + `service/user/store/db` | `userauth.UserGetter` (service); `user.Registrar` for plaintext registration; `List`, `Bootstrap` | GORM; owns `user_models`, `user_groups` |
 | In-memory users | `service/user/store/memory` | the same `user.Store` contract | map; lets a consumer test a lifecycle without SQLite |
 
 Factor and token persistence is **not** in the user store: each service ships its own
@@ -288,14 +291,14 @@ migration guide: [migration-service-user.md](migration-service-user.md).
     `Config{TranslateError: true}` is recommended but not required.
 - **The service never hashes.** `CreateUser` takes an already-hashed password and
   rejects a plaintext one (`ErrPlaintextPassword`); `user.Registrar{Users,
-  Password}` is the single adapter that turns a plaintext password into a hash, and
-  it is what implements `userauth.UserRegistrar`.
+  Password}` is the single adapter that turns a plaintext password into a hash.
 - **Groups stayed data.** They are identity facts, never policy — what a membership
   permits is the consuming application's business — so the service only normalizes
   (dedupe, drop empties, sort) and passes them through. A listing deliberately
   leaves `Groups` empty: it maps to `userauth.User`, which has none.
-- **`userstore/staticusers` still implements the root interfaces directly**, with no
-  service in front: read-only, no lifecycle. Same asymmetry as `TOTPGetter` +
+- **`userstore/staticusers` still implements the read interfaces directly**, with no
+  service in front: read-only, no lifecycle. It satisfies `userauth.UserGetter` and
+  the login/totp factor interfaces structurally. Same asymmetry as `totp.TOTPGetter` +
   `totp.FromGetter`, and deliberate.
 - **Guard tests** parse each package's own imports: `service/user` must not import
   `service/password` (the `Hasher`/`HashUpgrader` seam), and neither may import a

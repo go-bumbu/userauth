@@ -1,5 +1,5 @@
-// Package secondfactor composes a userauth.SecondFactorProvider out of one
-// availability check per factor.
+// Package secondfactor reports which second factors a user has available,
+// composed from one availability check per factor.
 //
 // Which factors a login can require then becomes a wiring decision rather than
 // a property of the user store: a setup that wires only TOTP reports only TOTP,
@@ -20,24 +20,22 @@ type Availability interface {
 	Available(userID string) (bool, error)
 }
 
-// Provider answers userauth.SecondFactorProvider by asking each wired
+// Provider reports available second factors by asking each wired
 // Availability. A nil field means the factor is not wired at all and is never
 // probed. The order is fixed (TOTP, email, SMS) so login policies see a stable
 // factor list.
 //
 // **An all-nil Provider reports no factors** and is indistinguishable from a
-// wiring mistake, so a password-only setup should pass a nil
-// userauth.SecondFactorProvider when constructing the login policy, not an
-// empty Provider{}. Reserve Provider for when at least one factor is wired.
+// wiring mistake, so a password-only setup should pass a nil provider when
+// constructing the login policy, not an empty Provider{}. Reserve Provider for
+// when at least one factor is wired.
 type Provider struct {
 	TOTP  Availability
 	Email Availability
 	SMS   Availability
 }
 
-var _ userauth.SecondFactorProvider = Provider{}
-
-// AvailableSecondFactors implements userauth.SecondFactorProvider. A failing
+// AvailableSecondFactors reports the user's available factors. A failing
 // check is returned as an error rather than swallowed as "not available":
 // silently dropping a required factor would weaken the login.
 func (p Provider) AvailableSecondFactors(userID string) ([]userauth.SecondFactor, error) {

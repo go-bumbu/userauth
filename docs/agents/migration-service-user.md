@@ -4,6 +4,11 @@ Breaking change, 2026-08-18. `userstore/userdb` is gone: the identity lifecycle
 moved into `service/user`, password crypto and policy into `service/password`, the
 pending email change into `flow/emailchange`, and `preset` moved to the top level.
 
+> **Later superseded in part** by the [root-vocabulary refactor](migration-userauth-vocabulary.md):
+> `UserUpdater` and `UserRegistrar` were removed (use the concrete `*user.Service`
+> and `user.Registrar`), and `UsernameFormat` / `ValidateLoginID` moved to the
+> `loginid` package. Any "unchanged" claims below about those symbols no longer hold.
+
 **No data migration.** `user_models`, `user_groups` and
 `user_pending_email_changes` keep their names, columns and indexes; only the Go
 package that owns each `AutoMigrate` changed. This is unlike the

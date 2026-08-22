@@ -10,10 +10,9 @@
 // the store used to hash for itself, which is how the library ended up with two
 // costs that could not be kept in step.
 //
-// The root interfaces stay vocabulary: *Service implements userauth.UserGetter
-// and userauth.UserUpdater, and Registrar implements userauth.UserRegistrar, so
-// auth/, flow/login, flow/register and service/pat consume this service without
-// knowing it exists.
+// The root vocabulary stays interfaces: *Service implements userauth.UserGetter,
+// so auth/, flow/login, flow/register and service/pat consume this service
+// without knowing it exists.
 package user
 
 import "errors"

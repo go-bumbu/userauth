@@ -19,8 +19,9 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	changedb "github.com/go-bumbu/userauth/flow/emailchange/store/db"
-	patdb "github.com/go-bumbu/userauth/service/pat/store/db"
+	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/password"
+	patdb "github.com/go-bumbu/userauth/service/pat/store/db"
 	recoverydb "github.com/go-bumbu/userauth/service/recoverycodes/store/db"
 	"github.com/go-bumbu/userauth/service/secondfactor"
 	flagsdb "github.com/go-bumbu/userauth/service/secondfactor/store/db"
@@ -55,7 +56,7 @@ type Opts struct {
 	Validators []password.Validator
 
 	// UsernameFormat is the login-ID policy: email, plain, or any (the default).
-	UsernameFormat userauth.UsernameFormat
+	UsernameFormat loginid.Format
 	// DefaultEnabled makes accounts created without an explicit flag usable
 	// immediately.
 	DefaultEnabled bool
@@ -83,15 +84,13 @@ type Opts struct {
 // caller needs the concrete store to hand to a service constructor, and hiding it
 // behind the interface would only force a type assertion back.
 type Stores struct {
-	// Users owns the identity lifecycle and answers userauth.UserGetter and
-	// userauth.UserUpdater.
+	// Users owns the identity lifecycle and answers userauth.UserGetter.
 	Users *user.Service
 	// Passwords owns hashing, policy, verification and rehash-on-login. It is
 	// already wired to write upgraded hashes back through Users.
 	Passwords *password.Service
-	// Registrar creates accounts from plaintext passwords and answers
-	// userauth.UserRegistrar. It is the only thing here that turns a password into
-	// a hash.
+	// Registrar creates accounts from plaintext passwords: it is the only thing
+	// here that turns a password into a hash.
 	Registrar user.Registrar
 
 	// Sessions is the session registry: list, revoke, revoke-all. Hand it to
@@ -110,7 +109,7 @@ type Stores struct {
 	Flags        *flagsdb.Store
 	EmailChanges *changedb.Store
 
-	// Provider answers userauth.SecondFactorProvider over the stores above: TOTP
+	// Provider reports available second factors over the stores above: TOTP
 	// from a confirmed enrolment, email and SMS from the stored flags.
 	//
 	// It wires email and SMS unconditionally, so a deployment that does not offer

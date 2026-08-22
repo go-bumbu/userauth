@@ -12,6 +12,7 @@ import (
 	"github.com/go-bumbu/userauth/flow/register/invite"
 	invitememory "github.com/go-bumbu/userauth/flow/register/invite/memory"
 	"github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
+	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
 )
@@ -82,7 +83,7 @@ func Example_emailVerification() {
 		Hasher:         mustPasswordService(),
 		Checks:         []register.Check{register.EmailCheck{Codes: codes, Deliver: mail}},
 		Pending:        memory.New(),
-		UsernameFormat: userauth.UsernameFormatEmail,
+		UsernameFormat: loginid.Email,
 	}
 
 	r := httptest.NewRequest(http.MethodPost, "/register", nil)

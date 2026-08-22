@@ -72,13 +72,21 @@ func validateCode(code, secret string, skew uint) bool {
 	return ok
 }
 
-// FromGetter adapts a userauth.TOTPGetter into a Verifier, for read-only user
+// TOTPGetter is the read-only TOTP source (authenticator app), implemented by
+// stores whose secrets are provisioned out of band (e.g. userstore/staticusers).
+// Wrap one in FromGetter to use it as a login factor; stores with an enrolment
+// lifecycle go through this package's Store instead.
+type TOTPGetter interface {
+	GetTOTP(userID string) (userauth.TOTPData, error)
+}
+
+// FromGetter adapts a TOTPGetter into a Verifier, for read-only user
 // stores (e.g. userstore/staticusers) that hold the secret themselves and have
 // no enrolment lifecycle. Enrolment is not available through this path: those
 // secrets are provisioned out of band.
 //
 // skew is the accepted clock drift in 30-second periods; 0 uses DefaultSkew.
-func FromGetter(get userauth.TOTPGetter, skew uint) (Verifier, error) {
+func FromGetter(get TOTPGetter, skew uint) (Verifier, error) {
 	if get == nil {
 		return nil, fmt.Errorf("totp: getter is required")
 	}
@@ -88,10 +96,10 @@ func FromGetter(get userauth.TOTPGetter, skew uint) (Verifier, error) {
 	return getterVerifier{get: get, skew: skew}, nil
 }
 
-// getterVerifier verifies against a userauth.TOTPGetter. It carries no state
+// getterVerifier verifies against a TOTPGetter. It carries no state
 // and never writes.
 type getterVerifier struct {
-	get  userauth.TOTPGetter
+	get  TOTPGetter
 	skew uint
 }
 

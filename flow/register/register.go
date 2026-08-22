@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/go-bumbu/userauth"
+	"github.com/go-bumbu/userauth/loginid"
 )
 
 // DefaultPendingExpiry bounds how long a pending registration stays valid.
@@ -71,8 +72,8 @@ type NewUser struct {
 }
 
 // UserCreator creates the final account from a completed registration. The
-// password arrives already bcrypt-hashed; userauth.UserRegistrar cannot be
-// used here because it takes a plaintext password.
+// password arrives already bcrypt-hashed, so this is a distinct seam from the
+// plaintext-password Registrar in service/user.
 //
 // Implementations may return ErrUserExists (wrapped) when the login ID was
 // taken concurrently, so transports can render the conflict even at the
@@ -165,7 +166,7 @@ type Flow struct {
 	Checks         []Check           // empty = open registration
 	Pending        PendingStore      // required for round-trip checks
 	Password       PasswordValidator // optional; default requires non-empty
-	UsernameFormat userauth.UsernameFormat
+	UsernameFormat loginid.Format
 	Session        SessionCreator // optional: auto-login after creation
 	Expiry         time.Duration  // pending lifetime; defaults to DefaultPendingExpiry
 	Logger         *slog.Logger   // optional; defaults to slog.Default()
@@ -246,10 +247,10 @@ func (f *Flow) validateStart(in *StartInput) error {
 	if in.LoginID == "" {
 		return &ValidationError{Msg: "login is required"}
 	}
-	if err := userauth.ValidateLoginID(in.LoginID, f.UsernameFormat); err != nil {
+	if err := loginid.Validate(in.LoginID, f.UsernameFormat); err != nil {
 		return &ValidationError{Msg: err.Error()}
 	}
-	if f.UsernameFormat == userauth.UsernameFormatEmail && in.Email == "" {
+	if f.UsernameFormat == loginid.Email && in.Email == "" {
 		in.Email = in.LoginID
 	}
 	if in.Email == "" && f.checkByID(CheckEmail) != nil {

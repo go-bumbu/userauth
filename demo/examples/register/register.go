@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/demo/internal/deliver"
 	"github.com/go-bumbu/userauth/demo/web"
 	regflow "github.com/go-bumbu/userauth/flow/register"
 	pendingmemory "github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
+	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/preset"
 	"github.com/go-bumbu/userauth/service/user"
 	"github.com/go-bumbu/userauth/service/verificationcode"
@@ -84,7 +84,7 @@ func NewForms(log *slog.Logger, stores preset.Stores, rnd *web.Renderer) *Forms 
 				regflow.EmailCheck{Codes: codes, Deliver: board},
 			},
 			Pending:        pendingmemory.New(),
-			UsernameFormat: userauth.UsernameFormatEmail,
+			UsernameFormat: loginid.Email,
 			Logger:         log,
 		},
 	}

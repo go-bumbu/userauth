@@ -11,11 +11,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ensure the interfaces are fulfilled
+// ensure the UserGetter interface is fulfilled
 var _ userauth.UserGetter = &Users{}
-var _ userauth.TOTPGetter = &Users{}
-var _ userauth.RecoveryCodeVerifier = &Users{}
-var _ userauth.SecondFactorProvider = &Users{}
 
 type User struct {
 	Id         string `yaml:"id" json:"id"`                   // user identifying string: e.g. name or email; static users never rename, so it doubles as the canonical ID
@@ -54,7 +51,7 @@ func (stu *Users) GetUserByLogin(loginID string) (userauth.User, error) {
 	return stu.GetUser(loginID)
 }
 
-// GetTOTP implements userauth.TOTPGetter. Enabled derived from TOTPSecret presence.
+// GetTOTP returns the user's TOTP secret and enrolment state. Enabled is derived from TOTPSecret presence.
 func (stu *Users) GetTOTP(userID string) (userauth.TOTPData, error) {
 	for _, u := range stu.Users {
 		if u.Id == userID {
@@ -67,7 +64,7 @@ func (stu *Users) GetTOTP(userID string) (userauth.TOTPData, error) {
 	return userauth.TOTPData{Enabled: false}, nil
 }
 
-// AvailableSecondFactors implements userauth.SecondFactorProvider. Returns TOTP and/or email based on data presence.
+// AvailableSecondFactors returns TOTP and/or email based on data presence.
 func (stu *Users) AvailableSecondFactors(userID string) ([]userauth.SecondFactor, error) {
 	for _, u := range stu.Users {
 		if u.Id == userID {
@@ -84,7 +81,7 @@ func (stu *Users) AvailableSecondFactors(userID string) ([]userauth.SecondFactor
 	return nil, nil
 }
 
-// VerifyRecoveryCode implements userauth.RecoveryCodeVerifier. Static users have no codes; always false.
+// VerifyRecoveryCode always reports false: static users have no recovery codes.
 func (stu *Users) VerifyRecoveryCode(userID, code string) (bool, error) {
 	return false, nil
 }

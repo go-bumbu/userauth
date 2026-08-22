@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/flow/register"
+	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 )
 
@@ -35,7 +36,7 @@ type Cfg struct {
 	Invites register.InviteConsumer
 
 	Password       register.PasswordValidator // optional; default requires non-empty
-	UsernameFormat userauth.UsernameFormat
+	UsernameFormat loginid.Format
 	Session        register.SessionCreator // optional: auto-login after registration
 	Expiry         time.Duration           // pending lifetime; default register.DefaultPendingExpiry
 	Logger         *slog.Logger

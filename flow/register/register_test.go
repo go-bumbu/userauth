@@ -15,6 +15,7 @@ import (
 	invitememory "github.com/go-bumbu/userauth/flow/register/invite/memory"
 	"github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
 	"github.com/go-bumbu/userauth/internal/hashutil"
+	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/password"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
@@ -249,7 +250,7 @@ func TestOpenRegistrationValidation(t *testing.T) {
 	})
 
 	t.Run("login ID format is enforced", func(t *testing.T) {
-		f := newFixture(func(f *fixture) { f.flow.UsernameFormat = userauth.UsernameFormatEmail })
+		f := newFixture(func(f *fixture) { f.flow.UsernameFormat = loginid.Email })
 		var vErr *register.ValidationError
 		if _, err := start(t, f, register.StartInput{LoginID: "not-an-email", Password: "pw"}); !errors.As(err, &vErr) {
 			t.Fatalf("want ValidationError for non-email login, got %v", err)
