@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/go-bumbu/userauth/auth/cookieauth"
+	"github.com/go-bumbu/userauth/service/session"
+	sessionmem "github.com/go-bumbu/userauth/service/session/store/memory"
 	"github.com/gorilla/securecookie"
 	"github.com/gorilla/sessions"
 )
@@ -267,6 +269,61 @@ func TestTouchSession(t *testing.T) {
 		}
 		if rec.Header().Get("Set-Cookie") != "" {
 			t.Error("expected no cookie to be written for unauthenticated request")
+		}
+	})
+
+	t.Run("registry flavour renews the idle deadline", func(t *testing.T) {
+		// TouchSession in the registry flavour does exactly one Access, which
+		// renews the idle deadline when Renew is set. This tests the design's
+		// promise that a custom handler does not need to know which flavour it
+		// is wired to.
+		svc, _ := session.NewService(sessionmem.New(), session.Opts{
+			AllowRenew:    true,
+			TouchInterval: time.Nanosecond, // very short interval so the touch actually writes
+		})
+		m, err := cookieauth.New(cookieauth.Cfg{
+			Registry: svc,
+			HashKey:  securecookie.GenerateRandomKey(64),
+			BlockKey: securecookie.GenerateRandomKey(32),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		loginReq := httptest.NewRequest(http.MethodGet, "/", nil)
+		loginRec := httptest.NewRecorder()
+		if err := m.LoginUser(loginReq, loginRec, "tester", true); err != nil {
+			t.Fatal(err)
+		}
+		cookies := loginRec.Result().Cookies()
+
+		// Get the session record immediately after login
+		list, err := svc.List("tester")
+		if err != nil {
+			t.Fatal(err)
+		}
+		beforeIdle := list[0].IdleExpiresAt
+
+		time.Sleep(2 * time.Millisecond)
+
+		touchReq := httptest.NewRequest(http.MethodGet, "/", nil)
+		for _, c := range cookies {
+			touchReq.AddCookie(c)
+		}
+		touchRec := httptest.NewRecorder()
+		if err := m.TouchSession(touchReq, touchRec); err != nil {
+			t.Fatal(err)
+		}
+
+		// Get the session record after TouchSession
+		list, err = svc.List("tester")
+		if err != nil {
+			t.Fatal(err)
+		}
+		afterIdle := list[0].IdleExpiresAt
+
+		if !afterIdle.After(beforeIdle) {
+			t.Errorf("idle deadline should have moved: before=%v after=%v", beforeIdle, afterIdle)
 		}
 	})
 }

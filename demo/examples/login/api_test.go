@@ -11,33 +11,33 @@ import (
 
 	"github.com/go-bumbu/userauth/demo/internal/demotest"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
-	"github.com/go-bumbu/userauth/userstore/userdb"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/mux"
 	"github.com/pquerna/otp/totp"
 )
 
 // mountAPI wires the JSON preset the same way the demo router does.
-func mountAPI(t *testing.T) (http.Handler, *userdb.Store, mfa.Services) {
+func mountAPI(t *testing.T) (http.Handler, *user.Service, mfa.Services) {
 	t.Helper()
-	users, err := demotest.NewUserStore()
+	stores, err := demotest.NewStores()
 	if err != nil {
 		t.Fatal(err)
 	}
-	mfaSvc, err := mfa.New(demotest.Logger(), users)
+	mfaSvc, err := mfa.New(demotest.Logger(), stores.TOTP, stores.Recovery)
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := API(demotest.Logger(), users, mfaSvc)
+	api := API(demotest.Logger(), stores.Users, stores.Passwords, mfaSvc)
 	r := mux.NewRouter()
 	r.Path("/api/login").Methods(http.MethodPost).Handler(api.LoginHandler())
 	r.Path("/api/login/verify").Methods(http.MethodPost).Handler(api.VerifyHandler())
-	return r, users, mfaSvc
+	return r, stores.Users, mfaSvc
 }
 
 // enableTOTP enrols the user through the service and returns the secret, the
 // way the profile UI does; the service generates it, so the test never writes a
 // secret into the store.
-func enableTOTP(t *testing.T, mfaSvc mfa.Services, users *userdb.Store, loginID string) string {
+func enableTOTP(t *testing.T, mfaSvc mfa.Services, users *user.Service, loginID string) string {
 	t.Helper()
 	usr, err := users.GetUserByLogin(loginID)
 	if err != nil {

@@ -9,30 +9,31 @@ import (
 
 	"github.com/go-bumbu/userauth/demo/internal/demotest"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
-	"github.com/go-bumbu/userauth/userstore/userdb"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/pquerna/otp/totp"
 )
 
 // newProfileHandler builds the profile handler with the second-factor services
 // over a fresh seeded store, exactly as demo/main.go wires them.
-func newProfileHandler(t *testing.T) (http.Handler, *userdb.Store, mfa.Services) {
+func newProfileHandler(t *testing.T) (http.Handler, *user.Service, mfa.Services) {
 	t.Helper()
-	users, err := demotest.NewUserStore()
+	stores, err := demotest.NewStores()
 	if err != nil {
 		t.Fatal(err)
 	}
-	mfaSvc, err := mfa.New(demotest.Logger(), users)
+	mfaSvc, err := mfa.New(demotest.Logger(), stores.TOTP, stores.Recovery)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(demotest.Logger(), users, mfaSvc, demotest.Web()), users, mfaSvc
+	handler := New(demotest.Logger(), stores.Users, stores.Passwords, stores.Sessions, stores.PATs, mfaSvc, demotest.Web())
+	return handler, stores.Users, mfaSvc
 }
 
 var totpSecretRe = regexp.MustCompile(`totp-secret">([A-Z2-7]+)<`)
 
 // canonicalID resolves the login ID to the canonical user ID that the services
 // key on.
-func canonicalID(t *testing.T, users *userdb.Store, loginID string) string {
+func canonicalID(t *testing.T, users *user.Service, loginID string) string {
 	t.Helper()
 	usr, err := users.GetUserByLogin(loginID)
 	if err != nil {
@@ -44,7 +45,7 @@ func canonicalID(t *testing.T, users *userdb.Store, loginID string) string {
 // enableTOTP enrols a user through the service and returns the secret, the way
 // the profile UI does: the service generates the secret, so tests never write
 // one into the store themselves.
-func enableTOTP(t *testing.T, mfaSvc mfa.Services, users *userdb.Store, loginID string) string {
+func enableTOTP(t *testing.T, mfaSvc mfa.Services, users *user.Service, loginID string) string {
 	t.Helper()
 	userID := canonicalID(t, users, loginID)
 	enrolment, err := mfaSvc.TOTP.Enroll(userID, loginID)
@@ -64,11 +65,9 @@ func enableTOTP(t *testing.T, mfaSvc mfa.Services, users *userdb.Store, loginID 
 
 // enrollTOTP logs in a fresh user (one-step), runs setup+confirm, and returns the
 // login cookies and the confirm-response recorder. Fails the test on any error.
-func enrollTOTP(t *testing.T, handler http.Handler, users *userdb.Store, uid string) ([]*http.Cookie, string) {
+func enrollTOTP(t *testing.T, handler http.Handler, users *user.Service, uid string) ([]*http.Cookie, string) {
 	t.Helper()
-	if err := users.Create(uid, "pw"); err != nil {
-		t.Fatalf("create user: %v", err)
-	}
+	createUser(t, users, uid)
 	lw := demotest.PostForm(handler, "/login", url.Values{"username": {uid}, "password": {"pw"}}, nil)
 	cookies := lw.Result().Cookies()
 	if len(cookies) == 0 {
@@ -131,9 +130,7 @@ var recoveryCodeRe = regexp.MustCompile(`recovery-code">([^<]+)<`)
 func TestProfileTOTPRecoveryCodesShown(t *testing.T) {
 	handler, users, mfaSvc := newProfileHandler(t)
 	uid := "reccodes@example.com"
-	if err := users.Create(uid, "pw"); err != nil {
-		t.Fatalf("create user: %v", err)
-	}
+	createUser(t, users, uid)
 	lw := demotest.PostForm(handler, "/login", url.Values{"username": {uid}, "password": {"pw"}}, nil)
 	cookies := lw.Result().Cookies()
 	sw := demotest.PostForm(handler, "/totp/setup", url.Values{}, cookies)
@@ -157,9 +154,7 @@ func TestProfileTOTPRecoveryCodesShown(t *testing.T) {
 func TestProfileRecoveryCodeLogin(t *testing.T) {
 	handler, users, mfaSvc := newProfileHandler(t)
 	uid := "reclogin@example.com"
-	if err := users.Create(uid, "pw"); err != nil {
-		t.Fatalf("create user: %v", err)
-	}
+	createUser(t, users, uid)
 	lw := demotest.PostForm(handler, "/login", url.Values{"username": {uid}, "password": {"pw"}}, nil)
 	cookies := lw.Result().Cookies()
 	sw := demotest.PostForm(handler, "/totp/setup", url.Values{}, cookies)

@@ -27,11 +27,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"strings"
 	"time"
 
 	"github.com/go-bumbu/userauth"
-	"github.com/go-bumbu/userauth/internal/hashutil"
 )
 
 // DefaultPendingExpiry bounds how long a pending registration stays valid.
@@ -66,14 +66,14 @@ type PendingStore interface {
 // NewUser is the completed registration handed to the UserCreator.
 type NewUser struct {
 	LoginID       string
-	PasswordHash  string // bcrypt hash from hashutil
+	PasswordHash  string // hashed by the flow's PasswordHasher — never plaintext
 	Email         string
 	EmailVerified bool // true when the email check ran
 }
 
 // UserCreator creates the final account from a completed registration. The
-// password arrives already bcrypt-hashed; userauth.UserRegistrar cannot be
-// used here because it takes a plaintext password.
+// password arrives already bcrypt-hashed, so this is a distinct seam from the
+// plaintext-password Registrar in service/user.
 //
 // Implementations may return ErrUserExists (wrapped) when the login ID was
 // taken concurrently, so transports can render the conflict even at the
@@ -88,8 +88,19 @@ type SessionCreator interface {
 	LoginUser(r *http.Request, w http.ResponseWriter, userID string, keepLoggedIn bool) error
 }
 
+// PasswordHasher hashes the chosen password once, at Start, so that only the
+// hash is ever persisted in a pending registration. *password.Service
+// implements it, and it is required: hashing here on its own is how
+// self-registered accounts ended up at bcrypt's default cost while the user
+// store was configured for a higher one.
+type PasswordHasher interface {
+	Hash(plaintext string) (string, error)
+}
+
 // PasswordValidator rejects unacceptable passwords. The returned error
 // message is shown to the user (transports render it as a 400).
+// *password.Service implements this too, so policy and hashing can come from
+// the same object.
 type PasswordValidator interface {
 	ValidatePassword(pw string) error
 }
@@ -98,6 +109,21 @@ type PasswordValidator interface {
 type PasswordValidatorFunc func(pw string) error
 
 func (f PasswordValidatorFunc) ValidatePassword(pw string) error { return f(pw) }
+
+// LoginIDValidator rejects unacceptable login identifiers, beyond the
+// non-empty check the flow always makes. The returned error message is shown
+// to the user. *user.Service satisfies it — wire the deployment's service so
+// registration rejects exactly what account creation would reject — and so
+// does user.LoginIDFormat itself, for a flow that needs a stricter format
+// than the service's.
+type LoginIDValidator interface {
+	ValidateLoginID(loginID string) error
+}
+
+// LoginIDValidatorFunc adapts a function to the LoginIDValidator interface.
+type LoginIDValidatorFunc func(loginID string) error
+
+func (f LoginIDValidatorFunc) ValidateLoginID(loginID string) error { return f(loginID) }
 
 // InviteConsumer validates and consumes invite codes. *invite.Service
 // satisfies this. Validate is a read-only courtesy check at Start; Consume
@@ -146,15 +172,19 @@ type StartInput struct {
 // A round-trip check (email verification) with a nil Pending store fails
 // with an error at the first incomplete submission.
 type Flow struct {
-	Users          userauth.UserGetter // required: login ID availability
-	Creator        UserCreator         // required: creates the account
-	Checks         []Check             // empty = open registration
-	Pending        PendingStore        // required for round-trip checks
-	Password       PasswordValidator   // optional; default requires non-empty
-	UsernameFormat userauth.UsernameFormat
-	Session        SessionCreator // optional: auto-login after creation
-	Expiry         time.Duration  // pending lifetime; defaults to DefaultPendingExpiry
-	Logger         *slog.Logger   // optional; defaults to slog.Default()
+	Users   userauth.UserGetter // required: login ID availability
+	Creator UserCreator         // required: creates the account
+	// Hasher hashes the chosen password. Required: pass the same
+	// *password.Service the rest of the deployment uses, so a self-registered
+	// account is hashed at the cost the operator configured.
+	Hasher   PasswordHasher
+	Checks   []Check           // empty = open registration
+	Pending  PendingStore      // required for round-trip checks
+	Password PasswordValidator // optional; default requires non-empty
+	LoginID  LoginIDValidator  // optional; default requires non-empty
+	Session  SessionCreator    // optional: auto-login after creation
+	Expiry   time.Duration     // pending lifetime; defaults to DefaultPendingExpiry
+	Logger   *slog.Logger      // optional; defaults to slog.Default()
 }
 
 func (f *Flow) logger() *slog.Logger {
@@ -174,6 +204,9 @@ func (f *Flow) expiry() time.Duration {
 func (f *Flow) check() error {
 	if f.Users == nil || f.Creator == nil {
 		return errors.New("register: Users and Creator are required")
+	}
+	if f.Hasher == nil {
+		return errors.New("register: Hasher is required (pass the deployment's *password.Service)")
 	}
 	return nil
 }
@@ -222,18 +255,22 @@ func (f *Flow) userExists(loginID string) (bool, error) {
 }
 
 // validateStart normalizes and validates the start input: login ID presence
-// and format (defaulting the email from an email-shaped login ID), login
+// and policy (defaulting the email from an email-shaped login ID), login
 // availability, and the password policy.
 func (f *Flow) validateStart(in *StartInput) error {
 	in.LoginID = strings.TrimSpace(in.LoginID)
 	if in.LoginID == "" {
 		return &ValidationError{Msg: "login is required"}
 	}
-	if err := userauth.ValidateLoginID(in.LoginID, f.UsernameFormat); err != nil {
-		return &ValidationError{Msg: err.Error()}
+	if f.LoginID != nil {
+		if err := f.LoginID.ValidateLoginID(in.LoginID); err != nil {
+			return &ValidationError{Msg: err.Error()}
+		}
 	}
-	if f.UsernameFormat == userauth.UsernameFormatEmail && in.Email == "" {
-		in.Email = in.LoginID
+	if in.Email == "" {
+		if _, err := mail.ParseAddress(in.LoginID); err == nil {
+			in.Email = in.LoginID
+		}
 	}
 	if in.Email == "" && f.checkByID(CheckEmail) != nil {
 		return &ValidationError{Msg: "email is required"}
@@ -293,7 +330,7 @@ func (f *Flow) Start(r *http.Request, w http.ResponseWriter, in StartInput) (Res
 		satisfied = append(satisfied, c.ID())
 	}
 
-	hash, err := hashutil.HashPassword(in.Password)
+	hash, err := f.Hasher.Hash(in.Password)
 	if err != nil {
 		return Result{}, fmt.Errorf("register: hash password: %w", err)
 	}

@@ -8,13 +8,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/web"
 	loginflow "github.com/go-bumbu/userauth/flow/login"
 	flowmemory "github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
 	totpsvc "github.com/go-bumbu/userauth/service/totp"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
+	totpmemory "github.com/go-bumbu/userauth/service/totp/store/memory"
+	"github.com/go-bumbu/userauth/service/user"
+	usermemory "github.com/go-bumbu/userauth/service/user/store/memory"
 	"github.com/gorilla/mux"
 	"github.com/gorilla/securecookie"
 	"github.com/pquerna/otp/totp"
@@ -39,9 +41,32 @@ type totpLoginApp struct {
 // and an authenticator code second, on every login. The verify page shows the
 // currently valid code (simulating the user's authenticator app).
 func TOTP(log *slog.Logger, rnd *web.Renderer) http.Handler {
-	users := &staticusers.Users{Users: []staticusers.User{
-		{Id: "demo", HashPw: userauth.MustHashPassword("demo"), Enabled: true, TOTPSecret: demoTOTPSecret},
-	}}
+	pw := passwords.New(log, nil)
+	users, err := user.NewService(usermemory.New(), user.Opts{DefaultEnabled: true, Logger: log})
+	if err != nil {
+		panic(fmt.Errorf("totp: user service: %w", err))
+	}
+	reg := user.Registrar{Users: users, Password: pw}
+	if err := reg.Create("demo", "demo"); err != nil {
+		panic(fmt.Errorf("totp: seed demo user: %w", err))
+	}
+	demoUser, err := users.GetUserByLogin("demo")
+	if err != nil {
+		panic(fmt.Errorf("totp: load demo user: %w", err))
+	}
+
+	// The demo drives the real TOTP service; its secret is seeded straight into
+	// the store as a confirmed enrolment, so the verify page and the tests can
+	// compute codes from a fixed, known secret. A real deployment enrols each
+	// user through totp.Service.Enroll/Confirm instead (see the profile example).
+	totpStore := totpmemory.New()
+	totpSvc, err := totpsvc.NewService(totpStore, totpsvc.Opts{Issuer: "userauth-demo", Logger: log})
+	if err != nil {
+		panic(fmt.Errorf("totp: service: %w", err))
+	}
+	if err := totpStore.Set(demoUser.ID, totpsvc.Record{Secret: demoTOTPSecret, Enabled: true}); err != nil {
+		panic(fmt.Errorf("totp: seed secret: %w", err))
+	}
 
 	sesStore, err := cookieauth.NewCookieStore(securecookie.GenerateRandomKey(64), securecookie.GenerateRandomKey(32))
 	if err != nil {
@@ -60,20 +85,12 @@ func TOTP(log *slog.Logger, rnd *web.Renderer) http.Handler {
 		panic(fmt.Errorf("totp: session manager: %w", err))
 	}
 
-	// static users carry their secret in the file and have no enrolment
-	// lifecycle, so the read-only adapter is the right fit here (the profile
-	// example uses the full service instead)
-	totpFactor, err := totpsvc.FromGetter(users, 0)
-	if err != nil {
-		panic(fmt.Errorf("totp: verifier: %w", err))
-	}
-
 	app := &totpLoginApp{rnd: rnd}
 	app.flow = &loginflow.Flow{
 		Users: users,
 		Methods: []loginflow.Method{
-			loginflow.PasswordMethod{Users: users},
-			loginflow.TOTPMethod{TOTP: totpFactor},
+			loginflow.PasswordMethod{Users: users, Password: pw, Logger: log},
+			loginflow.TOTPMethod{TOTP: totpSvc},
 		},
 		Policy:   loginflow.RequireAny(loginflow.Chain{loginflow.MethodPassword, loginflow.MethodTOTP}),
 		Attempts: flowmemory.New(),

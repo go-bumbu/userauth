@@ -7,7 +7,9 @@ check here and in TODO.md — several gaps are known and have a chosen direction
 
 | Feature | Status | Where |
 |---|---|---|
-| Cookie/session auth | Implemented | `cookieauth.Manager` — rolling + absolute expiry (see architecture.md) |
+| Cookie/session auth | Implemented | `cookieauth.Manager` — two flavours: stateless (entire session in cookie, unchanged) and registry (server-side records, enumerable, revocable); see architecture.md |
+| Session listing/revocation | Implemented | `service/session` — list, revoke, revoke-all, revoke-all-except, purge-user, purge-expired; registry flavour only |
+| Session metadata | Not implemented | Deferred to v2 — IP, user-agent, device name. `UserData.DeviceID` is the unfilled hook |
 | HTTP Basic Auth | Implemented | `basicauth` — optional enforce mode (`WWW-Authenticate`), no sessions, per-request verify |
 | Header auth | Implemented | `headerauth` — trusts upstream header (default `X-User-Auth`), no verification; for reverse proxies like Authelia |
 | Auth chain | Implemented | `chain.Authenticator` — in-order evaluation, first success wins, `stopEvaluation` short-circuits |
@@ -29,9 +31,9 @@ check here and in TODO.md — several gaps are known and have a chosen direction
 | Registration engine | Implemented | `register.Flow` — pluggable checks, pending stores, single creation point |
 | Email verification | Implemented | `register.EmailCheck` over `VerificationCodeService` + `Deliverer` |
 | Invite codes | Implemented | `flow/register/invite` (issue/list/revoke/consume, multi-use, expiry, email binding) + `register.InviteCheck` |
-| Password policy hook | Implemented | `register.PasswordValidator` (registration only; `userdb.Create` is unhooked) |
+| Password policy hook | Implemented | `password.Service.ValidatePassword` (`MinLength` + `Validators`), consumed by `register.Flow.Password` and by any caller before `Hash` |
 | JSON API registration | Implemented | `register/handlers.JSON` — register/verify/request-code; preset `New(Cfg)` |
-| Form-based registration | DIY by design | caller-owned transport over `Flow.Start`/`Flow.VerifyCheck`; pattern in `demo/examples/register.go` |
+| Form-based registration | DIY by design | caller-owned transport over `Flow.Start`/`Flow.VerifyCheck`; pattern in `demo/examples/register/register.go` |
 | Pending stores | Implemented | `register/pendingstore/{memory,cookie,db}` |
 | Invite stores | Implemented | `register/invite/{memory,db}` — atomic consume |
 
@@ -39,35 +41,37 @@ check here and in TODO.md — several gaps are known and have a chosen direction
 
 | Feature | Status | Notes |
 |---|---|---|
-| TOTP (authenticator app) | Implemented | `service/totp` — enrolment (`Enroll`/`Confirm`/`Pending`/`Disable`), validation (`Verify`, `Opts.Skew`), `otpauth://` URI + `QRPNG`, secrets optionally AES-256-GCM at rest via `Opts.Cipher`. Stores: `store/memory`, `userdb.TOTPStore()`. Read-only stores adapt with `totp.FromGetter` |
-| Recovery codes | Implemented | `service/recoverycodes` — `Issue` (default 6, bcrypt-hashed, plaintext once), `VerifyRecoveryCode` (single use), `Remaining`, `Clear`. Stores: `store/memory`, `userdb.RecoveryCodeStore()` |
-| Email 2FA | Partial | store layer complete in `userdb` (`VerifyEmailCode`, `email_code_enabled` flag); consumer must wire delivery + frontend |
-| SMS 2FA | Partial | same shape: `VerifySMSCode`, `sms_code_enabled`; same missing consumer wiring |
+| TOTP (authenticator app) | Implemented | `service/totp` — enrolment (`Enroll`/`Confirm`/`Pending`/`Disable`), validation (`Verify`, `Opts.Skew`), `otpauth://` URI + `QRPNG`, secrets optionally AES-256-GCM at rest via `Opts.Cipher`. Stores: `store/memory`, `service/totp/store/db`. |
+| Recovery codes | Implemented | `service/recoverycodes` — `Issue` (default 6, bcrypt-hashed, plaintext once), `VerifyRecoveryCode` (single use), `Remaining`, `Clear`. Stores: `store/memory`, `service/recoverycodes/store/db` |
+| Email 2FA | Implemented | `service/verificationcode` — issue/verify; `service/secondfactor/store/db` — per-user enable flag; `service/verificationcode/deliver/smtp` + `deliver/file` — code delivery; consumer wires the service + delivery + frontend |
+| SMS 2FA | Implemented | same shape: `service/verificationcode` for codes, `service/secondfactor/store/db` for the flag; consumer wires delivery + frontend |
 
 TOTP enrolment ships as a service, not as HTTP handlers: the ceremony is
 session-authenticated self-service, so the transport stays with the consumer —
 see `demo/examples/profile/totp.go` for the four-handler pattern.
 
-`SecondFactorProvider.AvailableSecondFactors` (implemented by both stores)
-feeds the `SecondFactorAfter` policy: it reports which of totp/email/sms a user
-has enabled.
+`login.SecondFactorProvider.AvailableSecondFactors` feeds the `SecondFactorAfter`
+policy: it reports which of totp/email/sms a user has enabled. Compose a
+`secondfactor.Provider` from the satellite stores (pattern in `demo/setup`).
 
-## User stores (`userstore/`)
+## Users (`service/user/`)
 
 | Feature | Status | Notes |
 |---|---|---|
-| Static users (YAML/JSON) | Implemented | `staticusers` — read-only, no registration |
-| DB users (GORM) | Implemented | `userdb` — full CRUD, all 2FA interfaces, paginated `List` |
-| User registration | Implemented | `UserRegistrar`; `userdb.Create` enforces username format + bcrypt |
-| Username format policy | Implemented | `UsernameFormat` (any/email/plain), `ValidateLoginID`, enforced at registration |
-| Pending email change | Implemented | `userdb`: `StorePendingEmailChange` / `VerifyPendingEmailChange` (code-confirmed address change) |
+| DB users (GORM) | Implemented | `service/user` + `service/user/store/db` — lifecycle (`userauth.UserGetter`, `user.Registrar` for plaintext registration), paginated `List`, `Bootstrap`, delete cascade. Owns `user_models` + `user_groups`; factor persistence lives in each service's own `store/db` |
+| In-memory users | Implemented | `service/user/store/memory` — the same `user.Store` contract, so a consumer can test a lifecycle without SQLite |
+| User registration | Implemented | `user.Registrar` hashes through `service/password` and delegates to `service/user`, which enforces the username format. The store never sees a plaintext password |
+| Password policy | Implemented | `service/password` — `Opts.MinLength` (characters) + `Opts.Validators` for breach lists and the like; `register.Flow.Password` and the profile example render the message |
+| bcrypt cost migration | Implemented | `service/password` re-hashes on a successful `Verify` when the stored hash is cheaper than `Opts.Cost`, writing through `Opts.Rehash`; only ever raises the cost, and a failed write never fails the login |
+| Username format policy | Implemented | `user.LoginIDFormat` (any/email/plain), owned by `service/user` and enforced on create **and** on `SetLoginID`; `register.Flow.LoginID` consumes it as a validator (`*user.Service` or a `user.LoginIDFormat` value) |
+| Pending email change | Store only | `flow/emailchange` — `Store.Set`/`Get`/`Consume` over `user_pending_email_changes` (caller hashes the code), with memory and GORM implementations. The request → verify → apply **engine is not implemented** |
 
 ## Verification codes and delivery
 
 | Feature | Status | Notes |
 |---|---|---|
 | `VerificationCodeService` | Implemented | policy owner: generate, SHA-256 hash, expiry, defaults (6 digits / 10 min) |
-| `CodeStore` backends | Partial | `service/verificationcode/store/memory` only; the `userdb` adapter (phase 2 of the hybrid design) has not landed — `userdb`'s verify methods do not satisfy `CodeVerifier` |
+| `CodeStore` backends | Implemented | `service/verificationcode/store/memory` and `service/verificationcode/store/db` (one instance per channel over the `user_verification_codes` table, with the `attempts` column the `CodeStore` contract needs) |
 | SMTP delivery | Implemented | `service/verificationcode/deliver/smtp` — HTML template (embedded default or custom path), `@/path` password-from-file |
 | File delivery | Implemented | `service/verificationcode/deliver/file` — one `<timestamp>-<to>.txt` per code; dev/testing |
 
@@ -76,11 +80,12 @@ has enabled.
 | Feature | Status | Notes |
 |---|---|---|
 | PAT storage modes | Implemented | `service/pat` — `Mint(..., Storage)`: `HashOnly` (SHA-256 only, verified whole via `Verify`) or `Recoverable` (secret additionally encrypted via `Opts.Cipher` `SecretCipher`; verified via `VerifyMatch(tokenID, match)` for challenge-style credentials). `ErrNotRecoverable` distinguishes "hash-only token presented as challenge" from bad credentials. Token IDs are lowercase base36 so they can serve as virtual usernames; `ParseToken` splits plaintext into (tokenID, secret). Key management is the consumer's: the lib ships single-key `AESGCMCipher`. |
-| Token stores | Implemented | `TokenStore` interface — in-memory (`store/memory`) and GORM (`userstore/userdb`) |
+| Token stores | Implemented | `TokenStore` interface — in-memory (`service/pat/store/memory`) and GORM (`service/pat/store/db`) |
 | Token management | Implemented | `Service.Mint` (create, per-user limit enforced), `List` (user's tokens), `Revoke` (delete), throttled last-used tracking |
 
 ## Not implemented (catalogued in TODO.md)
 
-Rate limiting / lockout hooks, CSRF helpers, session listing/revocation,
-password policy, email-based password reset, audit/event hooks, JWT/OAuth2/OIDC,
-bcrypt cost migration on login.
+CSRF helpers, session metadata (v2 in the session spec), session HTTP handlers
+(v3, placement unresolved), email-based password reset, audit/event hooks,
+JWT/OAuth2/OIDC. Rate limiting is covered by `service/throttle` for
+per-credential backoff; per-IP/volumetric limiting stays the caller's job.

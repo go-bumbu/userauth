@@ -8,15 +8,15 @@ import (
 	"time"
 
 	"github.com/go-bumbu/userauth/demo/internal/demotest"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/pquerna/otp/totp"
 )
 
 func TestProfileLoginOneStepNoTOTP(t *testing.T) {
 	handler, users, _ := newProfileHandler(t)
 	uid := "onestep@example.com"
-	if err := users.Create(uid, "pw"); err != nil {
-		t.Fatalf("create user: %v", err)
-	}
+	createUser(t, users, uid)
 	w := demotest.PostForm(handler, "/login", url.Values{"username": {uid}, "password": {"pw"}}, nil)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("want 303, got %d", w.Code)
@@ -32,9 +32,7 @@ func TestProfileLoginOneStepNoTOTP(t *testing.T) {
 func TestProfileLoginTwoStepTOTP(t *testing.T) {
 	handler, users, mfaSvc := newProfileHandler(t)
 	uid := "twostep@example.com"
-	if err := users.Create(uid, "pw"); err != nil {
-		t.Fatalf("create user: %v", err)
-	}
+	createUser(t, users, uid)
 	secret := enableTOTP(t, mfaSvc, users, uid)
 
 	w := demotest.PostForm(handler, "/login", url.Values{"username": {uid}, "password": {"pw"}}, nil)
@@ -67,9 +65,7 @@ func TestProfileLoginTwoStepTOTP(t *testing.T) {
 func TestProfileLoginTwoStepWrongCode(t *testing.T) {
 	handler, users, mfaSvc := newProfileHandler(t)
 	uid := "wrongcode@example.com"
-	if err := users.Create(uid, "pw"); err != nil {
-		t.Fatalf("create user: %v", err)
-	}
+	createUser(t, users, uid)
 	enableTOTP(t, mfaSvc, users, uid)
 	// establish the pending login (password step)
 	_ = demotest.PostForm(handler, "/login", url.Values{"username": {uid}, "password": {"pw"}}, nil)
@@ -80,5 +76,15 @@ func TestProfileLoginTwoStepWrongCode(t *testing.T) {
 	}
 	if len(w.Result().Cookies()) != 0 {
 		t.Error("no session cookie should be set on a wrong code")
+	}
+}
+
+// createUser adds a user the way the demo's own UIs do: through a registrar,
+// which is the one thing that turns a plaintext password into a hash.
+func createUser(t *testing.T, users *user.Service, loginID string) {
+	t.Helper()
+	reg := user.Registrar{Users: users, Password: passwords.New(demotest.Logger(), users)}
+	if err := reg.Create(loginID, "pw"); err != nil {
+		t.Fatalf("create user %s: %v", loginID, err)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/go-bumbu/userauth"
-	"github.com/go-bumbu/userauth/auth/basicauth"
 	"github.com/go-bumbu/userauth/auth/chain"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
 	"github.com/go-bumbu/userauth/auth/tokenauth"
@@ -53,7 +52,7 @@ func Token(log *slog.Logger, users userauth.UserGetter, rnd *web.Renderer) http.
 		panic(fmt.Errorf("token demo: %v", err))
 	}
 
-	basic := basicauth.NewHandler(users, "", false, log)
+	basic := mustBasicAuth(log, users, false)
 
 	authenticator := chain.New(
 		[]chain.AuthHandler{sessMgr, tokenAuth, basic},

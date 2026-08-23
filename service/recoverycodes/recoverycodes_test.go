@@ -5,7 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/service/recoverycodes"
 	recmemory "github.com/go-bumbu/userauth/service/recoverycodes/store/memory"
 )
@@ -217,6 +216,3 @@ func TestStoreFailuresSurfaceAsErrors(t *testing.T) {
 		t.Errorf("Clear: err = %v, want %v", err, boom)
 	}
 }
-
-// the service is the login engine's recovery verifier
-var _ userauth.RecoveryCodeVerifier = (*recoverycodes.Service)(nil)

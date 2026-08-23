@@ -3,12 +3,12 @@
 ## Strategy
 
 - Table-driven tests, `go-cmp` for comparisons.
-- DB-backed packages (`userstore/userdb`, `flow/login/attemptstore/db`) test
+- DB-backed packages (every `store/db`, `flow/login/attemptstore/db`) test
   against in-memory SQLite (`:memory:`) — no fixtures, no external services.
 - HTTP handlers are tested with `httptest`; the demo under `demo/examples/`
   doubles as integration coverage for the wired-together library
   (`SeededStore()` builds the shared in-memory store with the demo accounts).
-- `userdb` tests are split per concern, mirroring the source files
+- store tests are split per concern, mirroring the source files, and every store contract has a `storetest.Run` conformance suite its implementations call
   (`user_test.go`, `setup_test.go`, …).
 - Exported API examples live in `example_test.go` files (e.g.
   `flow/login/example_test.go`) and run as part of the test suite.
@@ -29,7 +29,7 @@
 - The coverage gate is on the **total** figure across the module, not
   per-package. If it falls below threshold, write the missing tests — never
   lower the threshold.
-- Useful single-target invocations: `go test ./userstore/userdb/`,
+- Useful single-target invocations: `go test ./service/user/...`,
   `go test ./... -run TestName`.
 
 ## CI (`.github/workflows/`)

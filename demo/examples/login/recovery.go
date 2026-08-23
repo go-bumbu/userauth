@@ -11,12 +11,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/web"
 	loginflow "github.com/go-bumbu/userauth/flow/login"
 	flowmemory "github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
+	"github.com/go-bumbu/userauth/service/user"
+	usermemory "github.com/go-bumbu/userauth/service/user/store/memory"
 	"github.com/gorilla/mux"
 	"github.com/gorilla/securecookie"
 )
@@ -26,13 +27,13 @@ import (
 const recoveryBasePath = "/recovery"
 
 // recoveryStore adds single-use recovery codes to the static user store,
-// implementing userauth.RecoveryCodeVerifier for loginflow.RecoveryMethod.
+// satisfying flow/login's RecoveryCodeVerifier for its RecoveryMethod.
 // The demo keeps the codes in plaintext so it can display them; a real store
-// keeps only hashes (see userstore/userdb and the profile example).
+// keeps only hashes (see service/recoverycodes and the profile example).
 type recoveryStore struct {
-	staticusers.Users
+	*user.Service
 	mu    sync.Mutex
-	codes map[string][]string // userID -> remaining (unused) codes
+	codes map[string][]string // canonical userID -> remaining (unused) codes
 }
 
 // VerifyRecoveryCode consumes a matching code: recovery codes are single-use.
@@ -48,11 +49,16 @@ func (s *recoveryStore) VerifyRecoveryCode(userID, code string) (bool, error) {
 	return false, nil
 }
 
-// Remaining returns a copy of the user's unused codes, for display.
-func (s *recoveryStore) Remaining(userID string) []string {
+// Remaining returns a copy of the user's unused codes, for display. It resolves
+// the login ID the verify page carries to the canonical ID the codes are keyed on.
+func (s *recoveryStore) Remaining(loginID string) []string {
+	u, err := s.GetUserByLogin(loginID)
+	if err != nil {
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.codes[userID])
+	return slices.Clone(s.codes[u.ID])
 }
 
 // recoveryLoginApp holds the demo-owned transport: forms, redirects and rendering.
@@ -67,12 +73,23 @@ type recoveryLoginApp struct {
 // lost their device. The policy requires the password first and a recovery
 // code second; each code is consumed on use.
 func Recovery(log *slog.Logger, rnd *web.Renderer) http.Handler {
+	pw := passwords.New(log, nil)
+	userSvc, err := user.NewService(usermemory.New(), user.Opts{DefaultEnabled: true, Logger: log})
+	if err != nil {
+		panic(fmt.Errorf("recovery: user service: %w", err))
+	}
+	reg := user.Registrar{Users: userSvc, Password: pw}
+	if err := reg.Create("demo", "demo"); err != nil {
+		panic(fmt.Errorf("recovery: seed demo user: %w", err))
+	}
+	demoUser, err := userSvc.GetUserByLogin("demo")
+	if err != nil {
+		panic(fmt.Errorf("recovery: load demo user: %w", err))
+	}
 	users := &recoveryStore{
-		Users: staticusers.Users{Users: []staticusers.User{
-			{Id: "demo", HashPw: userauth.MustHashPassword("demo"), Enabled: true},
-		}},
+		Service: userSvc,
 		codes: map[string][]string{
-			"demo": {"tqxm3k9d", "p7wf2rna", "z4hcy8sb"},
+			demoUser.ID: {"tqxm3k9d", "p7wf2rna", "z4hcy8sb"},
 		},
 	}
 
@@ -97,7 +114,7 @@ func Recovery(log *slog.Logger, rnd *web.Renderer) http.Handler {
 	app.flow = &loginflow.Flow{
 		Users: users,
 		Methods: []loginflow.Method{
-			loginflow.PasswordMethod{Users: users},
+			loginflow.PasswordMethod{Users: users, Password: pw, Logger: log},
 			loginflow.RecoveryMethod{Codes: users},
 		},
 		Policy:   loginflow.RequireAny(loginflow.Chain{loginflow.MethodPassword, loginflow.MethodRecovery}),

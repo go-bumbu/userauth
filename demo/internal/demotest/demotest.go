@@ -11,8 +11,13 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
+	"github.com/go-bumbu/userauth/demo/setup"
 	"github.com/go-bumbu/userauth/demo/web"
-	"github.com/go-bumbu/userauth/userstore/userdb"
+	"github.com/go-bumbu/userauth/service/password"
+	"github.com/go-bumbu/userauth/service/session"
+	"github.com/go-bumbu/userauth/service/user"
+	usermemory "github.com/go-bumbu/userauth/service/user/store/memory"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -37,31 +42,48 @@ func PostForm(handler http.Handler, path string, form url.Values, cookies []*htt
 	return w
 }
 
-// SeedAccounts are the users NewUserStore creates.
-var SeedAccounts = []struct{ ID, Pw string }{
-	{"admin", "admin"},
-	{"demo", "demo"},
-	{"admin@example.com", "admin"},
-	{"demo@example.com", "demo"},
-}
-
-// NewUserStore returns an in-memory SQLite userdb.Store seeded with SeedAccounts.
-func NewUserStore() (*userdb.Store, error) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+// NewStores returns the full in-memory SQLite setup seeded with
+// setup.SeedAccounts.
+func NewStores() (setup.Stores, error) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{TranslateError: true})
 	if err != nil {
-		return nil, fmt.Errorf("open in-memory sqlite: %w", err)
+		return setup.Stores{}, fmt.Errorf("open in-memory sqlite: %w", err)
 	}
-	mgr, err := userdb.New(db, userdb.Opts{
-		BcryptDifficulty: 4,
-		DefaultEnabled:   true,
+	s, err := setup.New(db, setup.Opts{
+		Cost:           passwords.Cost,
+		DefaultEnabled: true,
+		Session: session.Opts{
+			AllowRenew: true,
+		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create db store: %w", err)
+		return setup.Stores{}, fmt.Errorf("create db stores: %w", err)
 	}
-	for _, a := range SeedAccounts {
-		if err := mgr.Create(a.ID, a.Pw); err != nil {
-			return nil, fmt.Errorf("seed user %s: %w", a.ID, err)
+	if err := setup.Seed(s); err != nil {
+		return setup.Stores{}, err
+	}
+	return s, nil
+}
+
+// NewMemoryUsers returns the identity service over the in-memory user store,
+// seeded with setup.SeedAccounts, plus its registrar. There is no database
+// here: the memory store exists so a lifecycle can be exercised without
+// SQLite, and an example that only manages users has no reason to create nine
+// tables.
+func NewMemoryUsers() (*user.Service, user.Registrar, error) {
+	svc, err := user.NewService(usermemory.New(), user.Opts{DefaultEnabled: true})
+	if err != nil {
+		return nil, user.Registrar{}, fmt.Errorf("create user service: %w", err)
+	}
+	pw, err := password.NewService(password.Opts{Cost: passwords.Cost, Rehash: svc})
+	if err != nil {
+		return nil, user.Registrar{}, fmt.Errorf("create password service: %w", err)
+	}
+	reg := user.Registrar{Users: svc, Password: pw}
+	for _, a := range setup.SeedAccounts {
+		if err := reg.Create(a.ID, a.Pw); err != nil {
+			return nil, user.Registrar{}, fmt.Errorf("seed user %s: %w", a.ID, err)
 		}
 	}
-	return mgr, nil
+	return svc, reg, nil
 }

@@ -12,12 +12,13 @@ import (
 	"github.com/go-bumbu/userauth/flow/register/invite"
 	invitememory "github.com/go-bumbu/userauth/flow/register/invite/memory"
 	"github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
 )
 
 // exampleUsers is an empty user store; a real application would use
-// userstore/userdb, which satisfies userauth.UserGetter.
+// service/user, which satisfies userauth.UserGetter.
 type exampleUsers struct{}
 
 func (exampleUsers) GetUser(string) (userauth.User, error) {
@@ -29,7 +30,7 @@ func (exampleUsers) GetUserByLogin(string) (userauth.User, error) {
 }
 
 // exampleCreator stands in for the final user store write; a real
-// application adapts userdb.Store.CreateUserWithHashedPassword.
+// application adapts user.Service.CreateUser with a Draft.PasswordHash.
 type exampleCreator struct{}
 
 func (exampleCreator) CreateVerifiedUser(u register.NewUser) error {
@@ -55,6 +56,7 @@ func Example() {
 	flow := &register.Flow{
 		Users:   exampleUsers{},
 		Creator: exampleCreator{},
+		Hasher:  mustPasswordService(),
 	}
 
 	r := httptest.NewRequest(http.MethodPost, "/register", nil)
@@ -76,11 +78,12 @@ func Example_emailVerification() {
 	mail := &exampleDeliverer{}
 
 	flow := &register.Flow{
-		Users:          exampleUsers{},
-		Creator:        exampleCreator{},
-		Checks:         []register.Check{register.EmailCheck{Codes: codes, Deliver: mail}},
-		Pending:        memory.New(),
-		UsernameFormat: userauth.UsernameFormatEmail,
+		Users:   exampleUsers{},
+		Creator: exampleCreator{},
+		Hasher:  mustPasswordService(),
+		Checks:  []register.Check{register.EmailCheck{Codes: codes, Deliver: mail}},
+		Pending: memory.New(),
+		LoginID: user.LoginIDEmail, // a real application passes its *user.Service here
 	}
 
 	r := httptest.NewRequest(http.MethodPost, "/register", nil)
@@ -109,6 +112,7 @@ func Example_inviteOnly() {
 	flow := &register.Flow{
 		Users:   exampleUsers{},
 		Creator: exampleCreator{},
+		Hasher:  mustPasswordService(),
 		Checks:  []register.Check{register.InviteCheck{Invites: invites}},
 	}
 

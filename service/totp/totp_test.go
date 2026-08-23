@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/service/cipher"
 	"github.com/go-bumbu/userauth/service/totp"
 	totpmemory "github.com/go-bumbu/userauth/service/totp/store/memory"
@@ -325,51 +324,5 @@ func TestQRPNG(t *testing.T) {
 	}
 	if _, err := totp.QRPNG("not-a-uri", 220); err == nil {
 		t.Error("a malformed URI should error")
-	}
-}
-
-// fakeGetter is a read-only TOTP source, standing in for staticusers.
-type fakeGetter struct {
-	data userauth.TOTPData
-	err  error
-}
-
-func (f fakeGetter) GetTOTP(string) (userauth.TOTPData, error) { return f.data, f.err }
-
-func TestFromGetter(t *testing.T) {
-	const secret = "JBSWY3DPEHPK3PXP" //nolint:gosec // well-known RFC example secret, not a credential
-
-	v, err := totp.FromGetter(fakeGetter{data: userauth.TOTPData{Enabled: true, Secret: secret}}, 0)
-	if err != nil {
-		t.Fatalf("FromGetter: %v", err)
-	}
-	if enabled, err := v.Enabled("user1"); err != nil || !enabled {
-		t.Errorf("Enabled = (%v, %v), want (true, nil)", enabled, err)
-	}
-	if ok, err := v.Verify("user1", code(t, secret)); err != nil || !ok {
-		t.Errorf("Verify = (%v, %v), want (true, nil)", ok, err)
-	}
-	if ok, err := v.Verify("user1", "000000"); err != nil || ok {
-		t.Errorf("Verify wrong code = (%v, %v), want (false, nil)", ok, err)
-	}
-
-	// a disabled entry never verifies, even with a valid code
-	off, _ := totp.FromGetter(fakeGetter{data: userauth.TOTPData{Enabled: false, Secret: secret}}, 0)
-	if ok, err := off.Verify("user1", code(t, secret)); err != nil || ok {
-		t.Errorf("disabled Verify = (%v, %v), want (false, nil)", ok, err)
-	}
-
-	// store failures surface as errors, not as credential failures
-	boom := errors.New("store down")
-	bad, _ := totp.FromGetter(fakeGetter{err: boom}, 0)
-	if _, err := bad.Verify("user1", "123456"); !errors.Is(err, boom) {
-		t.Errorf("Verify with a failing getter: err = %v, want %v", err, boom)
-	}
-	if _, err := bad.Enabled("user1"); !errors.Is(err, boom) {
-		t.Errorf("Enabled with a failing getter: err = %v, want %v", err, boom)
-	}
-
-	if _, err := totp.FromGetter(nil, 0); err == nil {
-		t.Error("nil getter should error")
 	}
 }

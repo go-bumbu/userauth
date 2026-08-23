@@ -110,8 +110,8 @@ func (s *Service) Issue(userID string) ([]string, error) {
 }
 
 // VerifyRecoveryCode checks a code against the user's unused codes and consumes
-// the one that matches, so each code works exactly once. It implements
-// userauth.RecoveryCodeVerifier.
+// the one that matches, so each code works exactly once. It satisfies
+// flow/login's RecoveryCodeVerifier.
 //
 // It returns (false, nil) for a wrong code or a user with no codes, reserving
 // errors for store failures. Codes are bcrypt-hashed, so this compares against

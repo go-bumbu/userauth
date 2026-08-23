@@ -3,10 +3,11 @@ package login
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/go-bumbu/userauth"
-	"github.com/go-bumbu/userauth/internal/hashutil"
+	"github.com/go-bumbu/userauth/service/password"
 	totpsvc "github.com/go-bumbu/userauth/service/totp"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 )
@@ -40,16 +41,37 @@ type Initiator interface {
 
 // --- password ---
 
+// PasswordVerifier checks a plaintext password against a user's stored hash.
+// *password.Service implements it, and owns what a hash is worth: the algorithm,
+// the cost, and the upgrade of a hash that is weaker than the deployment wants.
+// The interface is declared here so this engine consumes a capability rather
+// than a hashing algorithm.
+type PasswordVerifier interface {
+	Verify(user userauth.User, plaintext string) (bool, error)
+}
+
 // PasswordMethod verifies the stored password hash. It reuses the same user
 // lookup as the engine; the engine has already established that the user
 // exists and is enabled, and hands over the canonical user ID.
+//
+// Password is required. There is deliberately no fallback to a default cost:
+// a method that hashes or verifies on its own is how the library ended up with
+// two costs that could not be kept in step.
 type PasswordMethod struct {
-	Users userauth.UserGetter
+	Users    userauth.UserGetter
+	Password PasswordVerifier
+	// Logger reports stored hashes that cannot be checked at all. Those are an
+	// operator problem that this method otherwise hides, because it reports them
+	// to the engine as a failed login. Defaults to a discard handler.
+	Logger *slog.Logger
 }
 
 func (m PasswordMethod) ID() string { return MethodPassword }
 
 func (m PasswordMethod) Verify(userID, input string) (bool, error) {
+	if m.Users == nil || m.Password == nil {
+		return false, errors.New("login: PasswordMethod requires both Users and Password")
+	}
 	user, err := m.Users.GetUser(userID)
 	if err != nil {
 		if errors.Is(err, userauth.ErrUserNotFound) {
@@ -57,19 +79,31 @@ func (m PasswordMethod) Verify(userID, input string) (bool, error) {
 		}
 		return false, err
 	}
-	ok, err := hashutil.VerifyPassword(input, user.HashPw)
+	ok, err := m.Password.Verify(user, input)
 	if err != nil {
-		// malformed/absent hash: credential failure, not an internal error
-		return false, nil
+		if errors.Is(err, password.ErrUnusableHash) {
+			// a hash nobody can check is a credential this user cannot satisfy,
+			// so the login fails rather than 500s — but it is a broken account
+			// record, not a wrong password, and it has to be visible somewhere
+			m.logger().Warn("login: stored password hash is unusable", "user", userID, "error", err)
+			return false, nil
+		}
+		return false, err
 	}
 	return ok, nil
+}
+
+func (m PasswordMethod) logger() *slog.Logger {
+	if m.Logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return m.Logger
 }
 
 // --- totp ---
 
 // TOTPFactor is the authenticator-app factor this engine consumes; alias of
-// service/totp.Verifier. *totp.Service implements it, and totp.FromGetter
-// adapts read-only stores that expose a secret through userauth.TOTPGetter.
+// service/totp.Verifier, implemented by *totp.Service.
 type TOTPFactor = totpsvc.Verifier
 
 // TOTPMethod verifies an authenticator-app code. Code validation and enrolment
@@ -102,10 +136,16 @@ func (m TOTPMethod) Verify(userID, input string) (bool, error) {
 
 // --- recovery ---
 
+// RecoveryCodeVerifier verifies a recovery code at login, consuming it on
+// success. Separate from TOTP: recovery codes can back any primary factor.
+type RecoveryCodeVerifier interface {
+	VerifyRecoveryCode(userID, code string) (bool, error)
+}
+
 // RecoveryMethod verifies a single-use recovery code. Throttle should be set
 // outside of tests: recovery codes are a small fixed set of short strings.
 type RecoveryMethod struct {
-	Codes    userauth.RecoveryCodeVerifier
+	Codes    RecoveryCodeVerifier
 	Throttle *Throttle
 }
 

@@ -3,16 +3,20 @@ package basicauth_test
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/basicauth"
 	"github.com/go-bumbu/userauth/internal/hashutil"
+	"github.com/go-bumbu/userauth/service/password"
 	"github.com/go-bumbu/userauth/service/throttle"
 	throttlememory "github.com/go-bumbu/userauth/service/throttle/store/memory"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type dummyUser struct {
@@ -37,6 +41,30 @@ func (st dummyUser) GetUser(id string) (userauth.User, error) {
 
 func (st dummyUser) GetUserByLogin(loginID string) (userauth.User, error) {
 	return st.GetUser(loginID)
+}
+
+// mustHandler builds a handler for a test, defaulting the password verifier so
+// each test only names the fields it cares about.
+func mustHandler(t *testing.T, cfg basicauth.Cfg) *basicauth.AuthHandler {
+	t.Helper()
+	if cfg.Password == nil {
+		cfg.Password = mustPasswordService()
+	}
+	h, err := basicauth.New(cfg)
+	if err != nil {
+		t.Fatalf("basicauth.New: %v", err)
+	}
+	return h
+}
+
+// mustPasswordService verifies at bcrypt's minimum cost; the fixtures hash
+// through hashutil at the default, which verifies just the same.
+func mustPasswordService() *password.Service {
+	svc, err := password.NewService(password.Opts{Cost: bcrypt.MinCost})
+	if err != nil {
+		panic(err)
+	}
+	return svc
 }
 
 func dummyHandler() http.Handler {
@@ -83,7 +111,7 @@ func TestBasicAuthResponseCode(t *testing.T) {
 
 	dummy := dummyHandler()
 
-	basicAuth := basicauth.NewHandler(dummyUser{}, "", true, nil)
+	basicAuth := mustHandler(t, basicauth.Cfg{Users: dummyUser{}, Enforce: true})
 
 	handler := basicAuth.Middleware(dummy)
 
@@ -120,11 +148,14 @@ func (st fakeUserStore) GetUserByLogin(loginID string) (userauth.User, error) {
 
 func TestThrottle(t *testing.T) {
 	newThrottled := func() *basicauth.AuthHandler {
-		return basicauth.NewThrottledHandler(dummyUser{}, "", false, &throttle.Backoff{
-			Store:        throttlememory.New(),
-			FreeFailures: 1,
-			BaseDelay:    time.Hour, // effectively "until the test ends"
-		}, nil)
+		return mustHandler(t, basicauth.Cfg{
+			Users: dummyUser{},
+			Throttle: &throttle.Backoff{
+				Store:        throttlememory.New(),
+				FreeFailures: 1,
+				BaseDelay:    time.Hour, // effectively "until the test ends"
+			},
+		})
 	}
 
 	t.Run("wrong passwords throttle even the correct one", func(t *testing.T) {
@@ -140,11 +171,14 @@ func TestThrottle(t *testing.T) {
 	})
 
 	t.Run("unknown usernames throttle like existing ones", func(t *testing.T) {
-		auth := basicauth.NewThrottledHandler(fakeUserStore{err: userauth.ErrUserNotFound}, "", false, &throttle.Backoff{
-			Store:        throttlememory.New(),
-			FreeFailures: 1,
-			BaseDelay:    time.Hour,
-		}, nil)
+		auth := mustHandler(t, basicauth.Cfg{
+			Users: fakeUserStore{err: userauth.ErrUserNotFound},
+			Throttle: &throttle.Backoff{
+				Store:        throttlememory.New(),
+				FreeFailures: 1,
+				BaseDelay:    time.Hour,
+			},
+		})
 		respRec := httptest.NewRecorder()
 		for i := 0; i < 3; i++ {
 			if loggedIn, _ := auth.HandleAuth(respRec, basicAuthReq("ghost", "guess")); loggedIn {
@@ -159,11 +193,14 @@ func TestThrottle(t *testing.T) {
 
 	t.Run("success resets the count", func(t *testing.T) {
 		// budget of 2: one failure leaves the account usable
-		auth := basicauth.NewThrottledHandler(dummyUser{}, "", false, &throttle.Backoff{
-			Store:        throttlememory.New(),
-			FreeFailures: 2,
-			BaseDelay:    time.Hour,
-		}, nil)
+		auth := mustHandler(t, basicauth.Cfg{
+			Users: dummyUser{},
+			Throttle: &throttle.Backoff{
+				Store:        throttlememory.New(),
+				FreeFailures: 2,
+				BaseDelay:    time.Hour,
+			},
+		})
 		if loggedIn, _ := auth.HandleAuth(httptest.NewRecorder(), basicAuthReq("admin", "wrong")); loggedIn {
 			t.Fatal("wrong password must not log in")
 		}
@@ -192,8 +229,45 @@ func TestThrottle(t *testing.T) {
 	})
 }
 
+func TestNewRequiresItsDependencies(t *testing.T) {
+	tests := map[string]basicauth.Cfg{
+		"without a user store": {Password: mustPasswordService()},
+		"without a verifier":   {Users: dummyUser{}},
+	}
+	for name, cfg := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := basicauth.New(cfg); err == nil {
+				t.Error("basicauth.New: want an error naming the missing dependency, got nil")
+			}
+		})
+	}
+}
+
+// TestCorruptHashDeniesAccessAndLogs pins the same trade-off the login engine
+// makes: an account whose stored hash cannot be checked is unauthorized rather
+// than a 500, but the operator gets a log line instead of silence.
+func TestCorruptHashDeniesAccessAndLogs(t *testing.T) {
+	logs := &strings.Builder{}
+	auth := mustHandler(t, basicauth.Cfg{
+		Users:  dummyUser{user: "admin", pass: "this is not a hash"},
+		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
+	})
+
+	respRec := httptest.NewRecorder()
+	loggedIn, _ := auth.HandleAuth(respRec, basicAuthReq("admin", "admin"))
+	if loggedIn {
+		t.Error("a user with an unusable stored hash must not log in")
+	}
+	if respRec.Result().StatusCode == http.StatusInternalServerError {
+		t.Error("an unusable stored hash must not surface as an internal error")
+	}
+	if !strings.Contains(logs.String(), "unusable") {
+		t.Errorf("nothing logged about the unusable hash, got %q", logs.String())
+	}
+}
+
 func TestName(t *testing.T) {
-	basicAuth := basicauth.NewHandler(dummyUser{}, "", false, nil)
+	basicAuth := mustHandler(t, basicauth.Cfg{Users: dummyUser{}})
 	if got := basicAuth.Name(); got != "basicauth" {
 		t.Errorf("expected handler name %q, got: %q", "basicauth", got)
 	}
@@ -287,7 +361,7 @@ func TestHandleAuth(t *testing.T) {
 
 	for _, tc := range tcs {
 		t.Run(tc.name, func(t *testing.T) {
-			basicAuth := basicauth.NewHandler(tc.store, "", tc.enforce, nil)
+			basicAuth := mustHandler(t, basicauth.Cfg{Users: tc.store, Enforce: tc.enforce})
 			respRec := httptest.NewRecorder()
 
 			loggedIn, stop := basicAuth.HandleAuth(respRec, tc.request)

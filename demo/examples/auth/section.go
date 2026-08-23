@@ -19,7 +19,7 @@ func Section(log *slog.Logger, users userauth.UserGetter, rnd *web.Renderer) exa
 		Title: "Authentication",
 		Info: []template.HTML{
 			"Every request is authenticated on its own — no login step, no session.",
-			"Static users (no database): <i>admin:admin</i> or <i>demo:demo</i>",
+			"Demo accounts: <i>admin:admin</i> or <i>demo:demo</i>",
 		},
 		Examples: []examples.Example{
 			{

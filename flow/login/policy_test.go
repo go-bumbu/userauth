@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/flow/login"
+	"github.com/go-bumbu/userauth/service/secondfactor"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -80,15 +81,15 @@ func TestRequireAny(t *testing.T) {
 }
 
 // sfProvider is a static SecondFactorProvider for tests.
-type sfProvider map[string][]userauth.SecondFactor
+type sfProvider map[string][]secondfactor.Kind
 
-func (p sfProvider) AvailableSecondFactors(userID string) ([]userauth.SecondFactor, error) {
+func (p sfProvider) AvailableSecondFactors(userID string) ([]secondfactor.Kind, error) {
 	return p[userID], nil
 }
 
 func TestSecondFactorAfter(t *testing.T) {
 	provider := sfProvider{
-		"with2fa": {userauth.SecondFactorTOTP, userauth.SecondFactorEmail},
+		"with2fa": {secondfactor.KindTOTP, secondfactor.KindEmail},
 		"plain":   nil,
 	}
 	p := login.SecondFactorAfter("password", provider)
@@ -142,7 +143,7 @@ func TestSecondFactorAfter(t *testing.T) {
 	t.Run("first factor excluded from second factors", func(t *testing.T) {
 		// A user whose only enrolled second factor is email, logging in via
 		// email code: proving email control twice adds nothing, so done.
-		provider := sfProvider{"u": {userauth.SecondFactorEmail}}
+		provider := sfProvider{"u": {secondfactor.KindEmail}}
 		p := login.SecondFactorAfter("email", provider)
 		done, _, err := p.Next(userauth.User{ID: "u"}, []string{"email"})
 		if err != nil {

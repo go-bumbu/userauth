@@ -130,6 +130,7 @@ func TestJSONInternalErrors(t *testing.T) {
 			Flow: &register.Flow{
 				Users:   &fakeUsers{},
 				Creator: &captureCreator{},
+				Hasher:  mustPasswordService(),
 				Checks: []register.Check{register.EmailCheck{
 					Codes:   verificationcode.NewService(csmemory.New(), verificationcode.Opts{}),
 					Deliver: &captureDeliverer{},

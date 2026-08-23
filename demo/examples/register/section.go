@@ -7,13 +7,15 @@ import (
 
 	"github.com/go-bumbu/userauth/demo/examples"
 	"github.com/go-bumbu/userauth/demo/web"
-	"github.com/go-bumbu/userauth/userstore/userdb"
+	"github.com/go-bumbu/userauth/service/password"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/mux"
 )
 
 // Section describes the self-registration examples for the demo index and
-// mounts them on the router.
-func Section(log *slog.Logger, users *userdb.Store, rnd *web.Renderer) examples.Section {
+// mounts them on the router. Registration needs only the identity service to
+// create accounts and the password service to hash at the deployment's cost.
+func Section(log *slog.Logger, users *user.Service, pw *password.Service, rnd *web.Renderer) examples.Section {
 	return examples.Section{
 		ID:    "register",
 		Title: "Registration",
@@ -32,7 +34,7 @@ func Section(log *slog.Logger, users *userdb.Store, rnd *web.Renderer) examples.
 					{Href: "/register", Text: "/register", Desc: "username registration"},
 				},
 				Mount: func(r *mux.Router) {
-					reg := NewForms(log, users, rnd)
+					reg := NewForms(log, users, pw, rnd)
 					r.Path("/register").Methods(http.MethodGet, http.MethodPost).HandlerFunc(reg.Password)
 					r.Path("/register/email").Methods(http.MethodGet, http.MethodPost).HandlerFunc(reg.Email)
 					r.Path("/register/email/verify").Methods(http.MethodGet, http.MethodPost).HandlerFunc(reg.EmailVerify)
@@ -62,7 +64,7 @@ func Section(log *slog.Logger, users *userdb.Store, rnd *web.Renderer) examples.
 					{Text: "POST /api/register/request-code", Desc: "re-issue the verification code"},
 				},
 				Mount: func(r *mux.Router) {
-					api := NewAPI(log, users)
+					api := NewAPI(log, users, pw)
 					r.Path("/api/register").Methods(http.MethodPost).Handler(api.RegisterHandler())
 					r.Path("/api/register/verify").Methods(http.MethodPost).Handler(api.VerifyHandler())
 					r.Path("/api/register/request-code").Methods(http.MethodPost).Handler(api.RequestCodeHandler())

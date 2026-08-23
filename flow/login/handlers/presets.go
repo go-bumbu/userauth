@@ -13,17 +13,21 @@ import (
 // PasswordTOTPCfg configures NewPasswordTOTP. Users, Session and Attempts are
 // required; TOTP enables the optional second factor.
 type PasswordTOTPCfg struct {
-	Users   userauth.UserGetter
-	Session login.UserLogin
+	Users userauth.UserGetter
+	// Password verifies the first factor. Required: pass a *password.Service, so
+	// that the cost this deployment hashes at is the cost it verifies and
+	// upgrades against. A nil Password fails every login with an error rather
+	// than silently falling back to a default cost.
+	Password login.PasswordVerifier
+	Session  login.UserLogin
 	// Attempts persists the state between password and TOTP step; required
 	// when TOTP is set.
 	Attempts login.AttemptStore
 	// TOTP enables an authenticator second factor for users that have one
-	// enrolled. Pass a *totp.Service, or totp.FromGetter(store) for a
-	// read-only user store. Nil means password-only login.
+	// enrolled. Pass a *totp.Service. Nil means password-only login.
 	TOTP login.TOTPFactor
 	// Recovery optionally lets a recovery code stand in for the TOTP code.
-	Recovery userauth.RecoveryCodeVerifier
+	Recovery login.RecoveryCodeVerifier
 	// Throttle slows down repeated wrong TOTP/recovery guesses, and (via
 	// login.ThrottleGuard) wrong passwords per login identifier. Nil gets an
 	// in-memory throttle with the package defaults — per-instance state, so
@@ -43,7 +47,7 @@ func NewPasswordTOTP(cfg PasswordTOTPCfg) *JSON {
 	if cfg.Throttle == nil {
 		cfg.Throttle = &login.Throttle{Store: throttlememory.New()}
 	}
-	methods := []login.Method{login.PasswordMethod{Users: cfg.Users}}
+	methods := []login.Method{login.PasswordMethod{Users: cfg.Users, Password: cfg.Password, Logger: cfg.Logger}}
 	if cfg.TOTP != nil {
 		methods = append(methods, login.TOTPMethod{TOTP: cfg.TOTP, Throttle: cfg.Throttle})
 	}

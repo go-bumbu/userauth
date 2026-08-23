@@ -16,7 +16,7 @@ var emailCodeRe = regexp.MustCompile(`email-code">(\d{6})<`)
 // one, so the endpoint cannot be used to probe which accounts exist. No code is
 // issued, so the subsequent verify page simply has none to show.
 func TestEmailCodeRequestUnknownEmail(t *testing.T) {
-	handler := Email(testLogger(), testWeb())
+	handler := Email(testLogger(), emailUsers{}, testWeb())
 	form := url.Values{"email": {"nobody@example.com"}}
 	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -40,7 +40,7 @@ func TestEmailCodeRequestUnknownEmail(t *testing.T) {
 }
 
 func TestEmailCodeRequestValidEmail(t *testing.T) {
-	handler := Email(testLogger(), testWeb())
+	handler := Email(testLogger(), emailUsers{}, testWeb())
 	form := url.Values{"email": {"demo@example.com"}}
 	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -56,7 +56,7 @@ func TestEmailCodeRequestValidEmail(t *testing.T) {
 }
 
 func TestEmailCodeLoginHappyPath(t *testing.T) {
-	handler := Email(testLogger(), testWeb())
+	handler := Email(testLogger(), emailUsers{}, testWeb())
 
 	// Step 1: request a code.
 	form := url.Values{"email": {"demo@example.com"}}
@@ -111,7 +111,7 @@ func TestEmailCodeLoginHappyPath(t *testing.T) {
 }
 
 func TestEmailCodeLoginWrongCode(t *testing.T) {
-	handler := Email(testLogger(), testWeb())
+	handler := Email(testLogger(), emailUsers{}, testWeb())
 
 	// Request a code so a pending entry exists.
 	form := url.Values{"email": {"admin@example.com"}}

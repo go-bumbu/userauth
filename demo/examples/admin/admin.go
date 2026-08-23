@@ -1,5 +1,5 @@
 // Package admin holds the demo example for admin user management on
-// userdb.Store: a paginated user list plus create and enable/disable actions.
+// service/user: a paginated user list plus create and enable/disable actions.
 package admin
 
 import (
@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/go-bumbu/userauth/demo/web"
-	"github.com/go-bumbu/userauth/userstore/userdb"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/mux"
 )
 
@@ -27,13 +27,14 @@ const demoPageSize = 2
 
 type usersAdminApp struct {
 	log   *slog.Logger
-	users *userdb.Store
+	users *user.Service
+	reg   user.Registrar
 	rnd   *web.Renderer
 }
 
 // New returns an http.Handler (a mux.Router) that manages the user-admin UI.
-func New(log *slog.Logger, users *userdb.Store, rnd *web.Renderer) http.Handler {
-	a := &usersAdminApp{log: log, users: users, rnd: rnd}
+func New(log *slog.Logger, users *user.Service, reg user.Registrar, rnd *web.Renderer) http.Handler {
+	a := &usersAdminApp{log: log, users: users, reg: reg, rnd: rnd}
 	r := mux.NewRouter()
 	r.Path("/").Methods(http.MethodGet).HandlerFunc(a.list)
 	r.Path("/").Methods(http.MethodPost).HandlerFunc(a.create)
@@ -57,7 +58,7 @@ func (a *usersAdminApp) listWithMsg(w http.ResponseWriter, r *http.Request, msg 
 		page = p
 	}
 
-	res, err := a.users.List(userdb.ListOpts{
+	res, err := a.users.List(user.ListOpts{
 		Limit:  demoPageSize,
 		Offset: (page - 1) * demoPageSize,
 	})
@@ -99,7 +100,7 @@ func (a *usersAdminApp) create(w http.ResponseWriter, r *http.Request) {
 		a.listWithMsg(w, r, "Error: login and password are required")
 		return
 	}
-	if err := a.users.Create(login, password); err != nil {
+	if err := a.reg.Create(login, password); err != nil {
 		a.listWithMsg(w, r, "Error: "+err.Error())
 		return
 	}

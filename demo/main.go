@@ -8,12 +8,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
+	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/router"
+	"github.com/go-bumbu/userauth/demo/setup"
 	"github.com/go-bumbu/userauth/demo/web"
-	"github.com/go-bumbu/userauth/userstore/staticusers"
-	"github.com/go-bumbu/userauth/userstore/userdb"
+	"github.com/go-bumbu/userauth/service/session"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -21,27 +21,21 @@ import (
 func main() {
 	logger := newLogger()
 
-	users, err := newUserStore()
+	stores, err := newStores()
 	if err != nil {
 		panic(fmt.Errorf("init store: %w", err))
 	}
 
-	staticUsers := &staticusers.Users{Users: []staticusers.User{
-		{Id: "admin", HashPw: userauth.MustHashPassword("admin"), Enabled: true},
-		{Id: "demo", HashPw: userauth.MustHashPassword("demo"), Enabled: true},
-	}}
-
-	mfaSvc, err := mfa.New(logger, users)
+	mfaSvc, err := mfa.New(logger, stores.TOTP, stores.Recovery)
 	if err != nil {
 		panic(fmt.Errorf("init second factors: %w", err))
 	}
 
 	handler := router.New(router.Cfg{
-		Logger:      logger,
-		Users:       users,
-		MFA:         mfaSvc,
-		StaticUsers: staticUsers,
-		Web:         web.New(),
+		Logger: logger,
+		Stores: stores,
+		MFA:    mfaSvc,
+		Web:    web.New(),
 	})
 
 	port := os.Getenv("DEMO_PORT")
@@ -63,31 +57,25 @@ func main() {
 	_ = srv.Close()
 }
 
-var demoSeedAccounts = []struct{ id, pw string }{
-	{"admin", "admin"},
-	{"demo", "demo"},
-	{"admin@example.com", "admin"},
-	{"demo@example.com", "demo"},
-}
-
-func newUserStore() (*userdb.Store, error) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+func newStores() (setup.Stores, error) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{TranslateError: true})
 	if err != nil {
-		return nil, fmt.Errorf("open in-memory sqlite: %w", err)
+		return setup.Stores{}, fmt.Errorf("open in-memory sqlite: %w", err)
 	}
-	mgr, err := userdb.New(db, userdb.Opts{
-		BcryptDifficulty: 4,
-		DefaultEnabled:   true,
+	s, err := setup.New(db, setup.Opts{
+		Cost:           passwords.Cost,
+		DefaultEnabled: true,
+		Session: session.Opts{
+			AllowRenew: true,
+		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create db store: %w", err)
+		return setup.Stores{}, fmt.Errorf("create db stores: %w", err)
 	}
-	for _, a := range demoSeedAccounts {
-		if err := mgr.Create(a.id, a.pw); err != nil {
-			return nil, fmt.Errorf("seed user %s: %w", a.id, err)
-		}
+	if err := setup.Seed(s); err != nil {
+		return setup.Stores{}, err
 	}
-	return mgr, nil
+	return s, nil
 }
 
 func newLogger() *slog.Logger {

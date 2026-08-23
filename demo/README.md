@@ -34,8 +34,13 @@ each file can be copied into a real application as a starting point.
     while the store is empty, plus a `needsSetup` JSON endpoint for SPA
     first-run setup flows
 
-Demo-only plumbing lives in `demo/internal`: `deliver` fakes code delivery
-(display board / server log) and `demotest` holds shared test helpers.
+The composition root is `demo/setup`: the reference wiring for the library's
+full GORM setup — every store plus the user, password and session services,
+with the delete cascade, credential-change revocation and second-factor
+provider connected. It is written to be copied into a real application, and
+its tests pin the wiring guarantees. Demo-only plumbing lives in
+`demo/internal`: `deliver` fakes code delivery (display board / server log)
+and `demotest` holds shared test helpers.
 
 Each exported constructor builds a ready-to-mount `http.Handler`. On top of
 that, every example package exports a `Section` (see `examples/examples.go`)

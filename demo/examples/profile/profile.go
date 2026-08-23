@@ -1,16 +1,16 @@
 // Package profile holds the demo example for an authenticated self-service
-// area backed by userdb.Store: cookie-session password login with an optional
-// TOTP second factor and recovery codes, plus password, email, and two-factor
-// management.
+// area backed by the given GORM stores: cookie-session password login with an
+// optional TOTP second factor and recovery codes, plus password, email, and
+// two-factor management.
 package profile
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/auth/cookieauth"
@@ -19,39 +19,38 @@ import (
 	"github.com/go-bumbu/userauth/flow/login"
 	flowmemory "github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
 	"github.com/go-bumbu/userauth/flow/pat/handlers"
+	"github.com/go-bumbu/userauth/service/password"
 	patsvc "github.com/go-bumbu/userauth/service/pat"
-	"github.com/go-bumbu/userauth/userstore/userdb"
+	patdb "github.com/go-bumbu/userauth/service/pat/store/db"
+	"github.com/go-bumbu/userauth/service/session"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/mux"
 	"github.com/gorilla/securecookie"
 )
 
 // app holds the dependencies shared by the profile handlers.
 type app struct {
-	log     *slog.Logger
-	users   *userdb.Store
-	mfa     mfa.Services
-	rnd     *web.Renderer
-	sessMgr *cookieauth.Manager
-	flow    *login.Flow
-	pats    *patsvc.Service
+	log      *slog.Logger
+	users    *user.Service
+	pw       *password.Service
+	mfa      mfa.Services
+	rnd      *web.Renderer
+	sessMgr  *cookieauth.Manager
+	flow     *login.Flow
+	pats     *patsvc.Service
+	sessions *session.Service
 }
 
-// New demonstrates an authenticated self-service area backed by the
-// userdb.Store: cookie-session password login with an optional TOTP second
-// factor and recovery codes, plus password, email, and two-factor management.
-func New(log *slog.Logger, users *userdb.Store, mfaSvc mfa.Services, rnd *web.Renderer) http.Handler {
-	sesStore, err := cookieauth.NewCookieStore(securecookie.GenerateRandomKey(64), securecookie.GenerateRandomKey(32))
-	if err != nil {
-		panic(fmt.Errorf("profile: error instantiating cookie store: %v", err))
-	}
+// New demonstrates an authenticated self-service area backed by the given GORM
+// stores: cookie-session password login with an optional TOTP second factor and
+// recovery codes, plus password, email, and two-factor management.
+func New(log *slog.Logger, users *user.Service, pw *password.Service, sessions *session.Service, patStore *patdb.Store, mfaSvc mfa.Services, rnd *web.Renderer) http.Handler {
 	sessMgr, err := cookieauth.New(cookieauth.Cfg{
-		Store:         sesStore,
-		CookieName:    "_profile_auth",
-		AllowRenew:    true,
-		SessionDur:    0,
-		MaxSessionDur: 0,
-		MinWriteSpace: 120 * time.Second,
-		Logger:        log,
+		Registry:   sessions,
+		CookieName: "_profile_auth",
+		HashKey:    securecookie.GenerateRandomKey(64),
+		BlockKey:   securecookie.GenerateRandomKey(32),
+		Logger:     log,
 	})
 	if err != nil {
 		panic("profile: error instantiating session manager")
@@ -76,21 +75,23 @@ func New(log *slog.Logger, users *userdb.Store, mfaSvc mfa.Services, rnd *web.Re
 		return false, []string{login.MethodTOTP, login.MethodRecovery}, nil
 	})
 
-	pats, err := patsvc.NewService(users.PATStore(), users, patsvc.Opts{Logger: log})
+	pats, err := patsvc.NewService(patStore, users, patsvc.Opts{Logger: log})
 	if err != nil {
 		panic(fmt.Errorf("profile: error creating PAT service: %v", err))
 	}
 
 	a := &app{
-		log:     log,
-		users:   users,
-		mfa:     mfaSvc,
-		rnd:     rnd,
-		sessMgr: sessMgr,
+		log:      log,
+		users:    users,
+		pw:       pw,
+		mfa:      mfaSvc,
+		rnd:      rnd,
+		sessMgr:  sessMgr,
+		sessions: sessions,
 		flow: &login.Flow{
 			Users: users,
 			Methods: []login.Method{
-				login.PasswordMethod{Users: users},
+				login.PasswordMethod{Users: users, Password: pw, Logger: log},
 				login.TOTPMethod{TOTP: mfaSvc.TOTP},
 				login.RecoveryMethod{Codes: mfaSvc.Recovery},
 			},
@@ -119,6 +120,9 @@ func New(log *slog.Logger, users *userdb.Store, mfaSvc mfa.Services, rnd *web.Re
 	r.Path("/pat").Methods(http.MethodGet).Handler(a.requireAuth(http.HandlerFunc(a.patView)))
 	r.Path("/pat/create").Methods(http.MethodPost).Handler(a.requireAuth(http.HandlerFunc(a.patCreate)))
 	r.Path("/pat/revoke").Methods(http.MethodPost).Handler(a.requireAuth(http.HandlerFunc(a.patRevoke)))
+	r.Path("/sessions").Methods(http.MethodGet).Handler(a.requireAuth(http.HandlerFunc(a.sessionsView)))
+	r.Path("/sessions/revoke").Methods(http.MethodPost).Handler(a.requireAuth(http.HandlerFunc(a.sessionsRevoke)))
+	r.Path("/sessions/revoke-others").Methods(http.MethodPost).Handler(a.requireAuth(http.HandlerFunc(a.sessionsRevokeOthers)))
 	// JSON API for the same operations, e.g. for curl; same session auth
 	patAPI := handlers.New(handlers.Cfg{Service: pats, Logger: log})
 	r.Path("/pat/api").Methods(http.MethodPost).Handler(a.requireAuth(patAPI.CreateHandler()))
@@ -169,8 +173,9 @@ func (a *app) viewWithMsg(w http.ResponseWriter, r *http.Request, success, errMs
 }
 
 // changePassword verifies the current password and replaces the stored hash.
-// The demo hashes via the public userauth helpers, as any consumer of the
-// library would; userdb.SetPasswordHash stores the hash as-is.
+// Both halves go through the password service: it owns the cost, so the new hash
+// matches what login expects to find, and it owns the policy, so a rejected
+// password comes back with a message written for the user.
 func (a *app) changePassword(w http.ResponseWriter, r *http.Request) {
 	ud, err := cookieauth.CtxGetUserData(r)
 	if err != nil {
@@ -196,12 +201,27 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request) {
 		a.viewWithMsg(w, r, "", "Could not load user.")
 		return
 	}
-	if ok, err := userauth.VerifyPassword(current, user.HashPw); err != nil || !ok {
+	if ok, err := a.pw.Verify(user, current); err != nil || !ok {
+		if err != nil {
+			// an unusable stored hash is not the user's fault, but they cannot
+			// prove ownership of the account either
+			a.log.Warn("profile: could not verify the current password", "user", user.ID, "error", err)
+		}
 		a.viewWithMsg(w, r, "", "Current password is incorrect.")
 		return
 	}
 
-	hashed, err := userauth.HashPassword(newPw)
+	if err := a.pw.ValidatePassword(newPw); err != nil {
+		var policyErr *password.PolicyError
+		if errors.As(err, &policyErr) {
+			a.viewWithMsg(w, r, "", policyErr.Msg)
+			return
+		}
+		a.viewWithMsg(w, r, "", "Could not change password.")
+		return
+	}
+
+	hashed, err := a.pw.Hash(newPw)
 	if err != nil {
 		a.viewWithMsg(w, r, "", "Could not hash password.")
 		return
@@ -209,6 +229,13 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request) {
 	if err := a.users.SetPasswordHash(ud.UserId, hashed); err != nil {
 		a.viewWithMsg(w, r, "", "Could not update password: "+err.Error())
 		return
+	}
+	// SetPasswordHash revoked every session of this user, this one included.
+	// Issuing a fresh one is session rotation on a credential change, which is
+	// the behaviour you want: the other devices stay signed out.
+	if err := a.sessMgr.LoginUser(r, w, ud.UserId, true); err != nil {
+		a.log.Warn("profile: could not rotate the session after a password change",
+			"user", ud.UserId, "error", err)
 	}
 	a.viewWithMsg(w, r, "Password updated successfully.", "")
 }

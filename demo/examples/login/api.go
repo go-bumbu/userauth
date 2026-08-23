@@ -9,7 +9,8 @@ import (
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
 	flowmemory "github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
 	loginhandlers "github.com/go-bumbu/userauth/flow/login/handlers"
-	"github.com/go-bumbu/userauth/userstore/userdb"
+	"github.com/go-bumbu/userauth/service/password"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/securecookie"
 )
 
@@ -18,7 +19,7 @@ import (
 // the login endpoint; users with TOTP enrolled (e.g. via /profile) get
 // {"done":false,"next":["totp","recovery"]} and complete at the verify
 // endpoint. The demo mounts LoginHandler and VerifyHandler on the router.
-func API(log *slog.Logger, users *userdb.Store, mfaSvc mfa.Services) *loginhandlers.JSON {
+func API(log *slog.Logger, users *user.Service, pw *password.Service, mfaSvc mfa.Services) *loginhandlers.JSON {
 	sesStore, err := cookieauth.NewCookieStore(securecookie.GenerateRandomKey(64), securecookie.GenerateRandomKey(32))
 	if err != nil {
 		panic(fmt.Errorf("login api: cookie store: %w", err))
@@ -38,6 +39,7 @@ func API(log *slog.Logger, users *userdb.Store, mfaSvc mfa.Services) *loginhandl
 
 	return loginhandlers.NewPasswordTOTP(loginhandlers.PasswordTOTPCfg{
 		Users:    users,
+		Password: pw,
 		Session:  sessMgr,
 		Attempts: flowmemory.New(),
 		TOTP:     mfaSvc.TOTP,

@@ -22,10 +22,11 @@ checks minus satisfied" is the whole policy. Empty list = open registration
 register.Flow
   .Users           UserGetter          required — login ID availability
   .Creator         UserCreator         required — creates the account (hash in, never plaintext)
+  .Hasher          PasswordHasher      required — *password.Service; the flow never picks a cost
   .Checks          []Check             optional — EmailCheck, InviteCheck, custom
   .Pending         PendingStore        required for round-trip checks (email)
-  .Password        PasswordValidator   optional — default requires non-empty
-  .UsernameFormat  userauth.UsernameFormat
+  .Password        PasswordValidator   optional — default requires non-empty (*password.Service fits)
+  .LoginID         LoginIDValidator    optional — default requires non-empty (*user.Service fits; user.LoginIDEmail for a stricter per-flow format)
   .Session         SessionCreator      optional — auto-login after creation (cookieauth.Manager fits)
   .Expiry          time.Duration       pending lifetime, default 30m
 ```
@@ -50,9 +51,12 @@ when a check runs:
   login availability (the pending window is a race), runs Finalizers, creates
   the user, optionally auto-logs-in, clears pending state.
 - **Pending registrations only ever hold the bcrypt hash.** `Start` hashes
-  the password; the plaintext never reaches a `PendingStore`. This matters
-  because the cookie store ships the record to the client and the db store
-  persists it.
+  the password through `Flow.Hasher`; the plaintext never reaches a
+  `PendingStore`. This matters because the cookie store ships the record to the
+  client and the db store persists it. `Hasher` is required on purpose: the flow
+  used to hash through `hashutil.HashPassword` at bcrypt's default cost, so a
+  deployment configured for a higher cost got weaker hashes for every
+  self-registered account and nothing said so.
 - **Re-Start overwrites**: starting again for the same login ID replaces the
   pending registration (fresh hash, fresh expiry, checks reset). Prevents
   parking someone's username in pending state.
@@ -126,7 +130,7 @@ Response: {done:true} | {done:false, next:["email"]}
 what is non-nil (`Codes`+`Deliver` → email verification, `Invites` → invite
 gating, neither → open registration). It stays free of userdb/GORM imports —
 the caller adapts their store to `UserCreator` (see `demo/examples/register.go`
-`userdbCreator`: ~6 lines over `userdb.CreateUserWithHashedPassword`).
+`userCreator`: ~6 lines over `user.Service.CreateUser` with a `Draft.PasswordHash`).
 
 Form-based registration is deliberately DIY: callers own form
 parsing/rendering and call `Flow.Start` / `Flow.VerifyCheck` directly
