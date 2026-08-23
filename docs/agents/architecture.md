@@ -35,8 +35,6 @@ service/password/        password policy and crypto: cost, Hash, ValidatePasswor
                          of a user
 flow/emailchange/        pending email change store (the engine is still missing)
   store/{memory,db}/
-preset/                  one-call bundle of every GORM store plus the user and
-                         password services, with the delete cascade wired
 service/secondfactor/    composes login.SecondFactorProvider from per-factor availability;
   store/{memory,db}/       Flags store for factors that are a user preference
 service/totp/            authenticator-app service
@@ -54,6 +52,8 @@ service/throttle/        brute-force backoff policy: Backoff + Store, consumed b
 service/cipher/          Secret interface + single-key AESGCM, shared by pat and totp
 internal/hashutil/       crypto plumbing (bcrypt, SHA-256, AES-GCM) — not public API
 demo/                    consumer of the library; never imported by it
+  setup/                   the reference wiring: every GORM store plus the user,
+                           password and session services, cascade + hooks connected
 ```
 
 Placement rules (they generated this tree; new packages should follow them):
@@ -70,8 +70,9 @@ Placement rules (they generated this tree; new packages should follow them):
 5. **Engines remember between requests; authenticators decide fresh per
    request.** New multi-step thing → `flow/`; new credential check → `auth/`.
 
-- **`userauth.go` is the domain core**: `User`, `SecondFactor`, all
-  capability interfaces, `ErrUserNotFound`/`ErrUserDisabled`. No HTTP.
+- **`userauth.go` is the domain core**: `User`, `Session`, `UserGetter`,
+  `ErrUserNotFound`/`ErrUserDisabled`. No HTTP, no behaviour. The second-factor
+  kind lives with its owner as `secondfactor.Kind` (moved 2026-08-22).
 - **`flow/login` (package `login`) is the only login engine.** The old fixed
   login handlers and the `pendinglogin` package were removed in the
   `refactor-handler` branch; `LogoutHandler` now lives in `auth/cookieauth`.
@@ -251,8 +252,9 @@ identifier, not the UUID, so `login_throttle` rows survive deletion and are
 inherited by the next account with the same login ID — a new user starts
 throttled with the old one's failure count (availability impact, not
 confidentiality — the inherited state is a failure counter, not a credential).
-`preset.Full` wires all of it in one call — every store plus the user and password
-services — for consumers who want the full feature set.
+Consumers wire the cascade themselves when constructing `user.Service`; the
+reference wiring — every store plus the user and password services — is
+`demo/setup.New`, and the README carries the recipe.
 
 `AvailableSecondFactors` is no longer a user-store method: compose a
 `secondfactor.Provider` from one `Availability` per factor, so a partial setup
@@ -343,9 +345,13 @@ for every self-registered account, permanently and silently.
 - **`Flow.Hasher` in `flow/register` is required**, and `basicauth.New(Cfg)`
   requires `Password`. Both are deliberate compile breaks: a nil verifier that
   fell back to a default cost is exactly the bug above.
-- **The root helpers stay** (`userauth.HashPassword`, `MustHashPassword`,
-  `VerifyPassword`) for hashes with no service behind them — seeding a fixture or
-  a test account — and their doc comments now say so.
+- **The root helpers are gone** (removed 2026-08-22): `userauth.HashPassword`,
+  `MustHashPassword`, `VerifyPassword` and `ErrUnknownAlgorithm` no longer exist.
+  Nothing in the module used them, their own doc comments pointed at
+  `service/password`, and a cost-blind helper in the root is exactly how cost-10
+  hashes ended up in cost-12 deployments. Hash through `password.Service.Hash`;
+  in-module tests use `internal/hashutil`. `password.ErrUnusableHash` is now a
+  plain sentinel (it used to wrap `userauth.ErrUnknownAlgorithm`).
 
 ## Sessions: service = policy, store = persistence
 
@@ -436,9 +442,10 @@ Other credential-adjacent paths that deliberately do **not** fire the hook:
   change does not invalidate the session of the person making it, and
   registration has no prior session to revoke.
 
-`preset.Opts.Session` wires it; `preset.Full` registers the service in both
-`OnDelete` and `OnCredentialChange`, so a `preset` consumer gets correct
-invalidation without knowing the registry exists.
+The consumer wires it by registering the service in both `user.Opts.OnDelete`
+and `user.Opts.OnCredentialChange` — forgetting either silently loses
+invalidation, which is why `demo/setup.New` (the reference wiring) registers
+both and a test pins it.
 
 Deliberately deferred: session **metadata** (IP / user-agent / device, via a
 consumer-supplied extractor) is v2 — `UserData.DeviceID` is still the unfilled

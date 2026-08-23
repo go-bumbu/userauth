@@ -12,7 +12,9 @@ read the file that matches your task:
 | Task | Read |
 |---|---|
 | Layering, interfaces, stores, sessions, hashing, design decisions | [docs/agents/architecture.md](docs/agents/architecture.md) |
+| What each package does / where a package lives | [docs/agents/packages.md](docs/agents/packages.md) |
 | Upgrading a consumer past the 2026-08-18 breaking changes | [docs/agents/migration-service-user.md](docs/agents/migration-service-user.md), [docs/agents/migration-modular-gorm-stores.md](docs/agents/migration-modular-gorm-stores.md) |
+| Upgrading a consumer of the removed `preset` package (2026-08-23) | [docs/agents/migration-remove-preset.md](docs/agents/migration-remove-preset.md) |
 | Anything under `flow/login/` (engine, policies, methods, attempt stores, JSON transport) | [docs/agents/loginflow.md](docs/agents/loginflow.md) |
 | "Is X implemented?" — feature status and gaps | [docs/agents/features.md](docs/agents/features.md) |
 | Writing/running tests, `make verify`, coverage, lint | [docs/agents/testing.md](docs/agents/testing.md) |
@@ -35,9 +37,9 @@ make run-demo                    # run demo app on :8084
 - **Core**: `userauth.go` — vocabulary only: domain types (`User`), capability interfaces (`UserGetter`, `TOTPGetter`, etc.), errors
 - **Auth handlers**: `auth/` — per-request authentication: `cookieauth` (sessions + `LogoutHandler`), `basicauth`, `headerauth`, `chain`
 - **Engines**: `flow/` — multi-step flows that establish credentials: `flow/login` (multi-factor login; attempt stores under `flow/login/attemptstore/`) and `flow/register` (registration; `pendingstore/`, `invite/`)
-- **User stores**: `userstore/staticusers` (YAML/JSON, read-only) plus `service/user` — the identity lifecycle over a `user.Store` (`store/db` on GORM, `store/memory` for tests)
+- **Users**: `service/user` — the identity lifecycle over a `user.Store` (`store/db` on GORM, `store/memory` for tests)
 - **Credential services**: `service/` — `password` (cost, policy, verify, rehash-on-login), `verificationcode` (one-time codes + `Deliverer`), `totp` (enrolment + validation), `recoverycodes`, `pat` (personal access tokens), `throttle` (brute-force backoff), `cipher` (secret encryption); each owns policy and delegates persistence to its own store interface
-- **One-call setup**: `preset.Full(db, preset.Opts{…})` wires every GORM store plus the user and password services, with the delete cascade
+- **Composition**: consumers wire the services directly — construct only what you use, and only those tables are created. The reference full wiring is `demo/setup`; the README carries the use-case recipes
 - **Hashing**: `internal/hashutil/` — bcrypt, SHA-256, AES-256-GCM, numeric code generation
 - **Local dependency**: `go.mod` has `replace` directive for sibling module `go-bumbu/http`
 

@@ -8,6 +8,11 @@ pending email change into `flow/emailchange`, and `preset` moved to the top leve
 > `UserUpdater` and `UserRegistrar` were removed (use the concrete `*user.Service`
 > and `user.Registrar`), and `UsernameFormat` / `ValidateLoginID` moved to the
 > `loginid` package. Any "unchanged" claims below about those symbols no longer hold.
+>
+> The `preset` package was itself **removed on 2026-08-23**
+> ([migration-remove-preset.md](migration-remove-preset.md)): wherever this doc
+> says `preset.Full`, wire the services directly — the reference wiring is
+> `demo/setup`.
 
 **No data migration.** `user_models`, `user_groups` and
 `user_pending_email_changes` keep their names, columns and indexes; only the Go
@@ -50,8 +55,8 @@ Then rewrite the call sites:
 | `users.StorePendingEmailChange(id, email, hash, exp)` | `emailchange.Store.Set(emailchange.Pending{…})` |
 | `users.GetPendingEmailChange(id)` | `emailchange.Store.Get(id)` — `ErrNoPendingChange` instead of a string error |
 | `users.ConsumePendingEmailChange(id, hash)` | `emailchange.Store.Consume(id, hash)` — `ErrInvalidCode` / `ErrNoPendingChange` |
-| `userauth.HashPassword` for a stored account | `stores.Passwords.Hash` — the root helper still exists, at bcrypt's *default* cost |
-| `userauth.VerifyPassword` | `stores.Passwords.Verify(user, plaintext)` |
+| `userauth.HashPassword` for a stored account | `stores.Passwords.Hash` — the root helper was removed 2026-08-22 |
+| `userauth.VerifyPassword` | `stores.Passwords.Verify(user, plaintext)` — the root helper was removed 2026-08-22 |
 | `userstore/userdb/preset` | `preset` (top level) |
 
 `userauth.User`, `UserGetter`, `UserUpdater`, `UserRegistrar`, `UsernameFormat`,

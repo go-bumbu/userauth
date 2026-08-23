@@ -3,6 +3,7 @@ package login_test
 import (
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/flow/login"
+	"github.com/go-bumbu/userauth/service/secondfactor"
 	totpsvc "github.com/go-bumbu/userauth/service/totp"
 	totpmemory "github.com/go-bumbu/userauth/service/totp/store/memory"
 )
@@ -33,15 +34,15 @@ func (f *fakeUsers) GetUser(id string) (userauth.User, error) {
 
 func (f *fakeUsers) GetUserByLogin(loginID string) (userauth.User, error) { return f.GetUser(loginID) }
 
-func (f *fakeUsers) AvailableSecondFactors(userID string) ([]userauth.SecondFactor, error) {
+func (f *fakeUsers) AvailableSecondFactors(userID string) ([]secondfactor.Kind, error) {
 	for _, u := range f.Users {
 		if u.Id == userID {
-			var out []userauth.SecondFactor
+			var out []secondfactor.Kind
 			if u.TOTPSecret != "" {
-				out = append(out, userauth.SecondFactorTOTP)
+				out = append(out, secondfactor.KindTOTP)
 			}
 			if u.Email2FA != "" {
-				out = append(out, userauth.SecondFactorEmail)
+				out = append(out, secondfactor.KindEmail)
 			}
 			return out, nil
 		}

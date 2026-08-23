@@ -21,11 +21,12 @@ func newProfileHandler(t *testing.T) (http.Handler, *user.Service, mfa.Services)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mfaSvc, err := mfa.New(demotest.Logger(), stores)
+	mfaSvc, err := mfa.New(demotest.Logger(), stores.TOTP, stores.Recovery)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(demotest.Logger(), stores, mfaSvc, demotest.Web()), stores.Users, mfaSvc
+	handler := New(demotest.Logger(), stores.Users, stores.Passwords, stores.Sessions, stores.PATs, mfaSvc, demotest.Web())
+	return handler, stores.Users, mfaSvc
 }
 
 var totpSecretRe = regexp.MustCompile(`totp-secret">([A-Z2-7]+)<`)

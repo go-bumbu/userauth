@@ -11,8 +11,8 @@ import (
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
 	"github.com/go-bumbu/userauth/demo/internal/passwords"
 	"github.com/go-bumbu/userauth/demo/router"
+	"github.com/go-bumbu/userauth/demo/setup"
 	"github.com/go-bumbu/userauth/demo/web"
-	"github.com/go-bumbu/userauth/preset"
 	"github.com/go-bumbu/userauth/service/session"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -26,7 +26,7 @@ func main() {
 		panic(fmt.Errorf("init store: %w", err))
 	}
 
-	mfaSvc, err := mfa.New(logger, stores)
+	mfaSvc, err := mfa.New(logger, stores.TOTP, stores.Recovery)
 	if err != nil {
 		panic(fmt.Errorf("init second factors: %w", err))
 	}
@@ -35,7 +35,6 @@ func main() {
 		Logger: logger,
 		Stores: stores,
 		MFA:    mfaSvc,
-		Users:  stores.Users,
 		Web:    web.New(),
 	})
 
@@ -58,19 +57,12 @@ func main() {
 	_ = srv.Close()
 }
 
-var demoSeedAccounts = []struct{ id, pw string }{
-	{"admin", "admin"},
-	{"demo", "demo"},
-	{"admin@example.com", "admin"},
-	{"demo@example.com", "demo"},
-}
-
-func newStores() (preset.Stores, error) {
+func newStores() (setup.Stores, error) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{TranslateError: true})
 	if err != nil {
-		return preset.Stores{}, fmt.Errorf("open in-memory sqlite: %w", err)
+		return setup.Stores{}, fmt.Errorf("open in-memory sqlite: %w", err)
 	}
-	s, err := preset.Full(db, preset.Opts{
+	s, err := setup.New(db, setup.Opts{
 		Cost:           passwords.Cost,
 		DefaultEnabled: true,
 		Session: session.Opts{
@@ -78,12 +70,10 @@ func newStores() (preset.Stores, error) {
 		},
 	})
 	if err != nil {
-		return preset.Stores{}, fmt.Errorf("create db stores: %w", err)
+		return setup.Stores{}, fmt.Errorf("create db stores: %w", err)
 	}
-	for _, a := range demoSeedAccounts {
-		if err := s.Registrar.Create(a.id, a.pw); err != nil {
-			return preset.Stores{}, fmt.Errorf("seed user %s: %w", a.id, err)
-		}
+	if err := setup.Seed(s); err != nil {
+		return setup.Stores{}, err
 	}
 	return s, nil
 }

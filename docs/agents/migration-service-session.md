@@ -154,20 +154,9 @@ users, _ := user.NewService(userStore, user.Opts{
 })
 ```
 
-Or use `preset.Full`, which wires it for you:
-
-```go
-stores, _ := preset.Full(db, preset.Opts{
-    Cost:      12,
-    MinLength: 8,
-    Session: session.Opts{
-        IdleTimeout:     1 * time.Hour,
-        AbsoluteTimeout: 24 * time.Hour,
-        AllowRenew:      true,
-    },
-})
-// stores.Sessions is the *session.Service, already in the cascade and hook
-```
+Forgetting either registration silently loses invalidation. The reference
+wiring in `demo/setup` does both and has tests pinning them
+(`demo/setup/setup_test.go`); copy it when building a full setup.
 
 ## New table: `user_sessions`
 

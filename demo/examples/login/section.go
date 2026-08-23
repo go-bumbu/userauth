@@ -5,17 +5,18 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/demo/examples"
 	"github.com/go-bumbu/userauth/demo/internal/mfa"
 	"github.com/go-bumbu/userauth/demo/web"
-	"github.com/go-bumbu/userauth/preset"
+	"github.com/go-bumbu/userauth/service/password"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/mux"
 )
 
 // Section describes the login-flow examples for the demo index and mounts
-// them on the router.
-func Section(log *slog.Logger, users userauth.UserGetter, stores preset.Stores, mfaSvc mfa.Services, rnd *web.Renderer) examples.Section {
+// them on the router. The form examples need only the read side of users; the
+// JSON API additionally verifies passwords.
+func Section(log *slog.Logger, users *user.Service, pw *password.Service, mfaSvc mfa.Services, rnd *web.Renderer) examples.Section {
 	return examples.Section{
 		ID:    "login",
 		Title: "Login flows",
@@ -101,7 +102,7 @@ func Section(log *slog.Logger, users userauth.UserGetter, stores preset.Stores, 
 					{Text: "POST /api/login/verify", Desc: "second factor (totp / recovery)"},
 				},
 				Mount: func(r *mux.Router) {
-					api := API(log, stores, mfaSvc)
+					api := API(log, users, pw, mfaSvc)
 					r.Path("/api/login").Methods(http.MethodPost).Handler(api.LoginHandler())
 					r.Path("/api/login/verify").Methods(http.MethodPost).Handler(api.VerifyHandler())
 				},

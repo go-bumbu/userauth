@@ -8,6 +8,11 @@ migration** — same names, same columns, no foreign keys.
 > `userauth.SecondFactorProvider` moved to `flow/login`, `TOTPGetter` to
 > `service/totp`, and `RecoveryCodeVerifier` to `flow/login`. References below to
 > those as `userauth.*` name them as they were at this migration.
+>
+> The `preset` package was **removed on 2026-08-23**
+> ([migration-remove-preset.md](migration-remove-preset.md)): wherever this doc
+> says `preset.Full`, wire the services directly — the reference wiring is
+> `demo/setup`.
 
 ## Fastest path: keep the full feature set
 
@@ -30,7 +35,7 @@ Then drop the old accessors:
 | `users.RecoveryCodeStore()` | `stores.Recovery` |
 | `users.PATStore()` | `stores.PATs` |
 | `users` as a `SecondFactorProvider` | `stores.Provider` |
-| `users.SetEmailCodeEnabled(id, true)` | `stores.Flags.SetEnabled(id, userauth.SecondFactorEmail, true)` |
+| `users.SetEmailCodeEnabled(id, true)` | `stores.Flags.SetEnabled(id, secondfactor.KindEmail, true)` |
 | `users.StoreEmailCode` / `users.VerifyEmailCode` | `verificationcode.NewService(stores.EmailCodes, opts)` — `Generate` / `Verify` |
 | `users.StoreSMSCode` / `users.VerifySMSCode` | `verificationcode.NewService(stores.SMSCodes, opts)` |
 | `users.VerifyPendingEmailChange(id, code)` | `users.ConsumePendingEmailChange(id, hash)` — you hash the code |
@@ -73,7 +78,7 @@ To use the flags store as a `SecondFactorProvider`, wrap it with
 
 ```go
 flagStore, err := flagsdb.New(db)
-emailFactor := secondfactor.Flag{Store: flagStore, Factor: userauth.SecondFactorEmail}
+emailFactor := secondfactor.Flag{Store: flagStore, Factor: secondfactor.KindEmail}
 provider := secondfactor.Provider{Email: emailFactor}
 // pass provider to login.SecondFactorAfter
 ```

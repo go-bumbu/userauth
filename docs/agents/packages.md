@@ -85,10 +85,6 @@ Patterns that repeat across subtrees (stated once here, not on every line):
   - `service/verificationcode/store/memory`
   - `service/verificationcode/storetest`
 
-## Top-level bundle
-
-- `preset` — one call wires every GORM store plus the user and password services, with the delete cascade and second-factor provider connected.
-
 ## `internal/` — not public API
 
 - `internal/hashutil` — crypto plumbing: bcrypt, SHA-256, AES-256-GCM, random/numeric code generation.
@@ -96,6 +92,7 @@ Patterns that repeat across subtrees (stated once here, not on every line):
 ## `demo/` — a consumer of the library; never imported by it
 
 - `demo` — `main`; boots and serves the demo on `:8084`.
+- `demo/setup` — the demo's composition root and the reference wiring for the full GORM setup: every store plus the user, password and session services, with the delete cascade, credential-change hook and second-factor provider connected. Copyable example code; its tests pin the wiring guarantees (cascade completeness, session revocation, the 9-table schema).
 - `demo/examples` — `Section` descriptor types each example uses to mount itself and render the index.
   - `demo/examples/admin` — initial-admin provisioning example.
   - `demo/examples/auth` — examples of the per-request auth methods (basic, chain, header, token, recoverable PAT).

@@ -1,25 +1,20 @@
-// Package preset wires the library's full GORM setup in one call: the identity
-// service and the password service, the user store and every satellite store, over
-// one database handle, with the user-delete cascade and the second-factor provider
-// already connected.
+// Package setup is the demo's composition root and the reference wiring for
+// the library's full GORM setup: the identity service and the password
+// service, the user store and every satellite store, over one database
+// handle, with the user-delete cascade and the second-factor provider already
+// connected.
 //
-// It lives at the top level because it is the one package that imports everything:
-// no service may depend on the others, which is what lets a caller create two
-// tables instead of nine, so the convenience constructor has to sit outside them
-// all.
-//
-// Reach for it when you want the library's full feature set on a database. When you
-// want a subset, construct the pieces you need directly and skip this package: what
-// you never construct never creates a table.
-package preset
+// It is example code, meant to be copied: a real application wires the same
+// pieces itself, keeping only what it uses. No service depends on the others,
+// which is what lets a caller create two tables instead of nine — what you
+// never construct never creates a table.
+package setup
 
 import (
 	"fmt"
 	"log/slog"
 
-	"github.com/go-bumbu/userauth"
 	changedb "github.com/go-bumbu/userauth/flow/emailchange/store/db"
-	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/password"
 	patdb "github.com/go-bumbu/userauth/service/pat/store/db"
 	recoverydb "github.com/go-bumbu/userauth/service/recoverycodes/store/db"
@@ -34,40 +29,23 @@ import (
 	"gorm.io/gorm"
 )
 
-// Channel labels for the two verification-code stores Full creates. They are part
+// Channel labels for the two verification-code stores New creates. They are part
 // of the row key, so changing them orphans outstanding codes.
 const (
 	ChannelEmail = "email"
 	ChannelSMS   = "sms"
 )
 
-// Opts configures Full. The zero value is usable and matches every underlying
-// default: bcrypt at its default cost, any login-ID format, accounts created
-// disabled, and the default page sizes.
+// Opts configures New with the knobs the demo varies. The underlying services
+// take more — password policy, login-ID format, list paging, extra purgers —
+// which a real application sets on user.Opts and password.Opts directly.
 type Opts struct {
 	// Cost is the bcrypt cost for new password hashes (password.Opts.Cost): 0 uses
 	// bcrypt's default, 12 is the recommendation for a new deployment.
 	Cost int
-	// MinLength is the password policy's minimum length in characters
-	// (password.Opts.MinLength); 0 means "non-empty only".
-	MinLength int
-	// Validators are extra password policy checks — a breach list, character
-	// classes — run after the length check.
-	Validators []password.Validator
-
-	// UsernameFormat is the login-ID policy: email, plain, or any (the default).
-	UsernameFormat loginid.Format
 	// DefaultEnabled makes accounts created without an explicit flag usable
 	// immediately.
 	DefaultEnabled bool
-	// ListLimit and ListMax are the user listing's default and maximum page size;
-	// 0 uses user.DefaultListLimit and user.DefaultListMax.
-	ListLimit, ListMax int
-
-	// OnDelete are extra purgers, for tables the consuming application owns. The
-	// satellite stores Full creates are registered automatically.
-	OnDelete []user.Purger
-
 	// Session is the session-registry policy: the idle and absolute windows,
 	// whether sessions renew, the last-seen write throttle and the per-user
 	// cap. The zero value takes session's own defaults (1h idle, 24h absolute,
@@ -119,13 +97,13 @@ type Stores struct {
 	Provider secondfactor.Provider
 }
 
-// Full constructs every store and service over db, migrating each table, and
+// New constructs every store and service over db, migrating each table, and
 // registers the satellites as the user-delete cascade.
 //
 // The satellites are built first so the identity service can register them as
 // purgers; the password service is built after it, because it writes upgraded
 // hashes back through it.
-func Full(db *gorm.DB, opts Opts) (Stores, error) {
+func New(db *gorm.DB, opts Opts) (Stores, error) {
 	totpStore, err := totpdb.New(db)
 	if err != nil {
 		return Stores{}, fmt.Errorf("create totp store: %w", err)
@@ -171,15 +149,12 @@ func Full(db *gorm.DB, opts Opts) (Stores, error) {
 	}
 
 	// one code store purges every channel, so listing both would delete twice
-	purgers := append([]user.Purger{
+	purgers := []user.Purger{
 		totpStore, recoveryStore, patStore, emailCodes, flagStore, emailChanges, sessions,
-	}, opts.OnDelete...)
+	}
 
 	users, err := user.NewService(userStore, user.Opts{
-		UsernameFormat:     opts.UsernameFormat,
 		DefaultEnabled:     opts.DefaultEnabled,
-		ListLimit:          opts.ListLimit,
-		ListMax:            opts.ListMax,
 		OnDelete:           purgers,
 		OnCredentialChange: []user.SessionRevoker{sessions},
 		Logger:             opts.Logger,
@@ -189,11 +164,9 @@ func Full(db *gorm.DB, opts Opts) (Stores, error) {
 	}
 
 	passwords, err := password.NewService(password.Opts{
-		Cost:       opts.Cost,
-		MinLength:  opts.MinLength,
-		Validators: opts.Validators,
-		Rehash:     users,
-		Logger:     opts.Logger,
+		Cost:   opts.Cost,
+		Rehash: users,
+		Logger: opts.Logger,
 	})
 	if err != nil {
 		return Stores{}, fmt.Errorf("create password service: %w", err)
@@ -215,8 +188,27 @@ func Full(db *gorm.DB, opts Opts) (Stores, error) {
 		EmailChanges: emailChanges,
 		Provider: secondfactor.Provider{
 			TOTP:  totpStore,
-			Email: secondfactor.Flag{Store: flagStore, Factor: userauth.SecondFactorEmail},
-			SMS:   secondfactor.Flag{Store: flagStore, Factor: userauth.SecondFactorSMS},
+			Email: secondfactor.Flag{Store: flagStore, Factor: secondfactor.KindEmail},
+			SMS:   secondfactor.Flag{Store: flagStore, Factor: secondfactor.KindSMS},
 		},
 	}, nil
+}
+
+// SeedAccounts are the demo logins Seed creates; the index page copy refers to
+// them, so they must match what the templates advertise.
+var SeedAccounts = []struct{ ID, Pw string }{
+	{"admin", "admin"},
+	{"demo", "demo"},
+	{"admin@example.com", "admin"},
+	{"demo@example.com", "demo"},
+}
+
+// Seed registers every SeedAccounts login through the registrar.
+func Seed(s Stores) error {
+	for _, a := range SeedAccounts {
+		if err := s.Registrar.Create(a.ID, a.Pw); err != nil {
+			return fmt.Errorf("seed user %s: %w", a.ID, err)
+		}
+	}
+	return nil
 }

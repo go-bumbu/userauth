@@ -2,6 +2,7 @@ package login
 
 import (
 	"github.com/go-bumbu/userauth"
+	"github.com/go-bumbu/userauth/service/secondfactor"
 )
 
 // Policy decides what a login attempt still needs. The engine consults it
@@ -74,7 +75,7 @@ func chainNext(chain Chain, satisfied []string) string {
 // SecondFactorProvider returns the list of second factors enabled for a user.
 // login policies use it to decide whether a second factor is required.
 type SecondFactorProvider interface {
-	AvailableSecondFactors(userID string) ([]userauth.SecondFactor, error)
+	AvailableSecondFactors(userID string) ([]secondfactor.Kind, error)
 }
 
 // SecondFactorAfter returns the classic dynamic 2FA policy: the first factor

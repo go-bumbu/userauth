@@ -17,7 +17,6 @@ var forbiddenImports = []string{
 	"github.com/go-bumbu/userauth/service/session",
 	"github.com/go-bumbu/userauth/service/session/store/db",
 	"github.com/go-bumbu/userauth/service/session/store/memory",
-	"github.com/go-bumbu/userauth/preset",
 }
 
 func TestNoForbiddenImports(t *testing.T) {

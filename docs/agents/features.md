@@ -52,7 +52,7 @@ see `demo/examples/profile/totp.go` for the four-handler pattern.
 
 `login.SecondFactorProvider.AvailableSecondFactors` feeds the `SecondFactorAfter`
 policy: it reports which of totp/email/sms a user has enabled. Compose a
-`secondfactor.Provider` from the satellite stores (or use `preset.Full`).
+`secondfactor.Provider` from the satellite stores (pattern in `demo/setup`).
 
 ## Users (`service/user/`)
 

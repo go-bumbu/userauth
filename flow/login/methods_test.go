@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/flow/login"
+	"github.com/go-bumbu/userauth/internal/hashutil"
 	"github.com/go-bumbu/userauth/service/password"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -40,7 +40,7 @@ func TestPasswordMethodCorruptHashIsAFailedLoginNotAnError(t *testing.T) {
 
 func TestPasswordMethodRequiresPassword(t *testing.T) {
 	users := &fakeUsers{Users: []fakeUser{
-		{Id: "bob", HashPw: userauth.MustHashPassword("secret"), Enabled: true},
+		{Id: "bob", HashPw: hashutil.MustHashPassword("secret"), Enabled: true},
 	}}
 
 	tests := map[string]login.PasswordMethod{
@@ -62,7 +62,7 @@ func TestPasswordMethodRequiresPassword(t *testing.T) {
 
 func TestPasswordMethodVerifiesThroughTheService(t *testing.T) {
 	users := &fakeUsers{Users: []fakeUser{
-		{Id: "bob", HashPw: userauth.MustHashPassword("secret"), Enabled: true},
+		{Id: "bob", HashPw: hashutil.MustHashPassword("secret"), Enabled: true},
 	}}
 	method := login.PasswordMethod{Users: users, Password: newPasswordService(t)}
 

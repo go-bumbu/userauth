@@ -16,7 +16,7 @@ import (
 	regflow "github.com/go-bumbu/userauth/flow/register"
 	pendingmemory "github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
 	"github.com/go-bumbu/userauth/loginid"
-	"github.com/go-bumbu/userauth/preset"
+	"github.com/go-bumbu/userauth/service/password"
 	"github.com/go-bumbu/userauth/service/user"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
@@ -53,13 +53,11 @@ func (c userCreator) CreateVerifiedUser(u regflow.NewUser) error {
 	return err
 }
 
-// NewForms wires both registration flows over the shared DB user store.
-func NewForms(log *slog.Logger, stores preset.Stores, rnd *web.Renderer) *Forms {
-	users := stores.Users
+// NewForms wires both registration flows over the shared DB user store. The
+// password service must be the deployment's own, so a registration is hashed
+// at the cost the rest of the deployment verifies against.
+func NewForms(log *slog.Logger, users *user.Service, pw *password.Service, rnd *web.Renderer) *Forms {
 	creator := userCreator{users: users}
-	// the bundle's password service, so a registration is hashed at the cost the
-	// rest of the deployment verifies against
-	pw := stores.Passwords
 	board := deliver.NewBoard()
 	codes := verificationcode.NewService(csmemory.New(), verificationcode.Opts{
 		CodeLength: 6,

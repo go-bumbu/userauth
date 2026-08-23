@@ -23,11 +23,11 @@ func mountAPI(t *testing.T) (http.Handler, *user.Service, mfa.Services) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mfaSvc, err := mfa.New(demotest.Logger(), stores)
+	mfaSvc, err := mfa.New(demotest.Logger(), stores.TOTP, stores.Recovery)
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := API(demotest.Logger(), stores, mfaSvc)
+	api := API(demotest.Logger(), stores.Users, stores.Passwords, mfaSvc)
 	r := mux.NewRouter()
 	r.Path("/api/login").Methods(http.MethodPost).Handler(api.LoginHandler())
 	r.Path("/api/login/verify").Methods(http.MethodPost).Handler(api.VerifyHandler())

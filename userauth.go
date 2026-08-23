@@ -24,15 +24,6 @@ type UserGetter interface {
 	GetUserByLogin(loginID string) (User, error)
 }
 
-// SecondFactor is a kind of second factor that can be required at login.
-type SecondFactor string
-
-const (
-	SecondFactorTOTP  SecondFactor = "totp"
-	SecondFactorEmail SecondFactor = "email"
-	SecondFactorSMS   SecondFactor = "sms"
-)
-
 // ErrUserNotFound is thrown when a user is not found
 var ErrUserNotFound = errors.New("user not found")
 

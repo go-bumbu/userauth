@@ -3,7 +3,6 @@ package db
 import (
 	"testing"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/service/secondfactor"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -25,42 +24,42 @@ func newStore(t *testing.T) *Store {
 func TestFlagsRoundTrip(t *testing.T) {
 	s := newStore(t)
 
-	if on, err := s.Enabled("u1", userauth.SecondFactorEmail); err != nil || on {
+	if on, err := s.Enabled("u1", secondfactor.KindEmail); err != nil || on {
 		t.Fatalf("unset flag = (%v, %v), want (false, nil)", on, err)
 	}
-	if err := s.SetEnabled("u1", userauth.SecondFactorEmail, true); err != nil {
+	if err := s.SetEnabled("u1", secondfactor.KindEmail, true); err != nil {
 		t.Fatalf("SetEnabled: %v", err)
 	}
-	if on, err := s.Enabled("u1", userauth.SecondFactorEmail); err != nil || !on {
+	if on, err := s.Enabled("u1", secondfactor.KindEmail); err != nil || !on {
 		t.Fatalf("enabled flag = (%v, %v), want (true, nil)", on, err)
 	}
-	if on, err := s.Enabled("u1", userauth.SecondFactorSMS); err != nil || on {
+	if on, err := s.Enabled("u1", secondfactor.KindSMS); err != nil || on {
 		t.Fatalf("other factor = (%v, %v), want (false, nil)", on, err)
 	}
-	if on, err := s.Enabled("u2", userauth.SecondFactorEmail); err != nil || on {
+	if on, err := s.Enabled("u2", secondfactor.KindEmail); err != nil || on {
 		t.Fatalf("other user = (%v, %v), want (false, nil)", on, err)
 	}
 
-	if err := s.SetEnabled("u1", userauth.SecondFactorEmail, false); err != nil {
+	if err := s.SetEnabled("u1", secondfactor.KindEmail, false); err != nil {
 		t.Fatalf("SetEnabled off: %v", err)
 	}
-	if on, err := s.Enabled("u1", userauth.SecondFactorEmail); err != nil || on {
+	if on, err := s.Enabled("u1", secondfactor.KindEmail); err != nil || on {
 		t.Fatalf("disabled flag = (%v, %v), want (false, nil)", on, err)
 	}
 }
 
 func TestFlagAdaptsToAvailability(t *testing.T) {
 	store := newStore(t)
-	if err := store.SetEnabled("u1", userauth.SecondFactorSMS, true); err != nil {
+	if err := store.SetEnabled("u1", secondfactor.KindSMS, true); err != nil {
 		t.Fatalf("SetEnabled: %v", err)
 	}
-	p := secondfactor.Provider{SMS: secondfactor.Flag{Store: store, Factor: userauth.SecondFactorSMS}}
+	p := secondfactor.Provider{SMS: secondfactor.Flag{Store: store, Factor: secondfactor.KindSMS}}
 
 	got, err := p.AvailableSecondFactors("u1")
 	if err != nil {
 		t.Fatalf("AvailableSecondFactors: %v", err)
 	}
-	if len(got) != 1 || got[0] != userauth.SecondFactorSMS {
+	if len(got) != 1 || got[0] != secondfactor.KindSMS {
 		t.Errorf("got %v, want [sms]", got)
 	}
 }
@@ -70,7 +69,7 @@ func TestFlagAdaptsToAvailability(t *testing.T) {
 func TestSetEnabledUpdatesInPlace(t *testing.T) {
 	s := newStore(t)
 	for _, v := range []bool{true, false, true} {
-		if err := s.SetEnabled("u1", userauth.SecondFactorEmail, v); err != nil {
+		if err := s.SetEnabled("u1", secondfactor.KindEmail, v); err != nil {
 			t.Fatalf("SetEnabled(%v): %v", v, err)
 		}
 	}
@@ -81,17 +80,17 @@ func TestSetEnabledUpdatesInPlace(t *testing.T) {
 	if count != 1 {
 		t.Errorf("row count = %d, want 1", count)
 	}
-	if on, err := s.Enabled("u1", userauth.SecondFactorEmail); err != nil || !on {
+	if on, err := s.Enabled("u1", secondfactor.KindEmail); err != nil || !on {
 		t.Errorf("final flag = (%v, %v), want (true, nil)", on, err)
 	}
 }
 
 func TestPurgeUser(t *testing.T) {
 	s := newStore(t)
-	if err := s.SetEnabled("u1", userauth.SecondFactorEmail, true); err != nil {
+	if err := s.SetEnabled("u1", secondfactor.KindEmail, true); err != nil {
 		t.Fatalf("SetEnabled u1: %v", err)
 	}
-	if err := s.SetEnabled("u2", userauth.SecondFactorEmail, true); err != nil {
+	if err := s.SetEnabled("u2", secondfactor.KindEmail, true); err != nil {
 		t.Fatalf("SetEnabled u2: %v", err)
 	}
 
@@ -99,10 +98,10 @@ func TestPurgeUser(t *testing.T) {
 		t.Fatalf("PurgeUser: %v", err)
 	}
 
-	if on, _ := s.Enabled("u1", userauth.SecondFactorEmail); on {
+	if on, _ := s.Enabled("u1", secondfactor.KindEmail); on {
 		t.Error("u1 flag survived PurgeUser")
 	}
-	if on, _ := s.Enabled("u2", userauth.SecondFactorEmail); !on {
+	if on, _ := s.Enabled("u2", secondfactor.KindEmail); !on {
 		t.Error("purging u1 removed u2's flag")
 	}
 }

@@ -19,9 +19,9 @@ import (
 	"github.com/go-bumbu/userauth/flow/login"
 	flowmemory "github.com/go-bumbu/userauth/flow/login/attemptstore/memory"
 	"github.com/go-bumbu/userauth/flow/pat/handlers"
-	"github.com/go-bumbu/userauth/preset"
 	"github.com/go-bumbu/userauth/service/password"
 	patsvc "github.com/go-bumbu/userauth/service/pat"
+	patdb "github.com/go-bumbu/userauth/service/pat/store/db"
 	"github.com/go-bumbu/userauth/service/session"
 	"github.com/go-bumbu/userauth/service/user"
 	"github.com/gorilla/mux"
@@ -44,10 +44,9 @@ type app struct {
 // New demonstrates an authenticated self-service area backed by the given GORM
 // stores: cookie-session password login with an optional TOTP second factor and
 // recovery codes, plus password, email, and two-factor management.
-func New(log *slog.Logger, stores preset.Stores, mfaSvc mfa.Services, rnd *web.Renderer) http.Handler {
-	users := stores.Users
+func New(log *slog.Logger, users *user.Service, pw *password.Service, sessions *session.Service, patStore *patdb.Store, mfaSvc mfa.Services, rnd *web.Renderer) http.Handler {
 	sessMgr, err := cookieauth.New(cookieauth.Cfg{
-		Registry:   stores.Sessions,
+		Registry:   sessions,
 		CookieName: "_profile_auth",
 		HashKey:    securecookie.GenerateRandomKey(64),
 		BlockKey:   securecookie.GenerateRandomKey(32),
@@ -76,14 +75,10 @@ func New(log *slog.Logger, stores preset.Stores, mfaSvc mfa.Services, rnd *web.R
 		return false, []string{login.MethodTOTP, login.MethodRecovery}, nil
 	})
 
-	pats, err := patsvc.NewService(stores.PATs, users, patsvc.Opts{Logger: log})
+	pats, err := patsvc.NewService(patStore, users, patsvc.Opts{Logger: log})
 	if err != nil {
 		panic(fmt.Errorf("profile: error creating PAT service: %v", err))
 	}
-
-	// the bundle already wired this service to write upgraded hashes back through
-	// the identity service, so a login with a weak hash strengthens it in place
-	pw := stores.Passwords
 
 	a := &app{
 		log:      log,
@@ -92,7 +87,7 @@ func New(log *slog.Logger, stores preset.Stores, mfaSvc mfa.Services, rnd *web.R
 		mfa:      mfaSvc,
 		rnd:      rnd,
 		sessMgr:  sessMgr,
-		sessions: stores.Sessions,
+		sessions: sessions,
 		flow: &login.Flow{
 			Users: users,
 			Methods: []login.Method{

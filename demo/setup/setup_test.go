@@ -1,4 +1,4 @@
-package preset_test
+package setup_test
 
 import (
 	"errors"
@@ -8,31 +8,31 @@ import (
 	"time"
 
 	"github.com/go-bumbu/userauth"
+	"github.com/go-bumbu/userauth/demo/setup"
 	"github.com/go-bumbu/userauth/flow/emailchange"
-	"github.com/go-bumbu/userauth/preset"
 	"github.com/go-bumbu/userauth/service/pat"
+	"github.com/go-bumbu/userauth/service/secondfactor"
 	"github.com/go-bumbu/userauth/service/totp"
-	"github.com/go-bumbu/userauth/service/user"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
-func newStores(t *testing.T) preset.Stores {
+func newStores(t *testing.T) setup.Stores {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{TranslateError: true, Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	s, err := preset.Full(db, preset.Opts{Cost: bcrypt.MinCost, DefaultEnabled: true})
+	s, err := setup.New(db, setup.Opts{Cost: bcrypt.MinCost, DefaultEnabled: true})
 	if err != nil {
-		t.Fatalf("preset.Full: %v", err)
+		t.Fatalf("setup.New: %v", err)
 	}
 	return s
 }
 
-func newUser(t *testing.T, s preset.Stores, login string) userauth.User {
+func newUser(t *testing.T, s setup.Stores, login string) userauth.User {
 	t.Helper()
 	if err := s.Registrar.Create(login, "secret"); err != nil {
 		t.Fatalf("Create: %v", err)
@@ -44,10 +44,10 @@ func newUser(t *testing.T, s preset.Stores, login string) userauth.User {
 	return u
 }
 
-// TestFullCascadesEverySatellite is the guarantee the monolith used to give for
-// free: a deleted user's login ID is reusable immediately, so no credential of
-// theirs may survive anywhere.
-func TestFullCascadesEverySatellite(t *testing.T) {
+// TestSetupCascadesEverySatellite is the guarantee the wiring must give: a
+// deleted user's login ID is reusable immediately, so no credential of theirs
+// may survive anywhere.
+func TestSetupCascadesEverySatellite(t *testing.T) {
 	s := newStores(t)
 	u := newUser(t, s, "alice@example.com")
 
@@ -68,7 +68,7 @@ func TestFullCascadesEverySatellite(t *testing.T) {
 	if err := s.SMSCodes.StoreCode(u.ID, "sh", time.Now().UTC().Add(time.Minute)); err != nil {
 		t.Fatalf("SMSCodes.StoreCode: %v", err)
 	}
-	if err := s.Flags.SetEnabled(u.ID, userauth.SecondFactorEmail, true); err != nil {
+	if err := s.Flags.SetEnabled(u.ID, secondfactor.KindEmail, true); err != nil {
 		t.Fatalf("Flags.SetEnabled: %v", err)
 	}
 	if err := s.EmailChanges.Set(emailchange.Pending{
@@ -97,7 +97,7 @@ func TestFullCascadesEverySatellite(t *testing.T) {
 	if ok, _ := s.SMSCodes.ConsumeCode(u.ID, "sh", 5); ok {
 		t.Error("SMS code survived")
 	}
-	if on, _ := s.Flags.Enabled(u.ID, userauth.SecondFactorEmail); on {
+	if on, _ := s.Flags.Enabled(u.ID, secondfactor.KindEmail); on {
 		t.Error("second-factor flag survived")
 	}
 	if _, err := s.EmailChanges.Get(u.ID); !errors.Is(err, emailchange.ErrNoPendingChange) {
@@ -123,7 +123,7 @@ func TestProviderReflectsRealState(t *testing.T) {
 	if err := s.TOTP.Set(u.ID, totp.Record{Secret: "s", Enabled: true}); err != nil {
 		t.Fatalf("TOTP.Set: %v", err)
 	}
-	if err := s.Flags.SetEnabled(u.ID, userauth.SecondFactorEmail, true); err != nil {
+	if err := s.Flags.SetEnabled(u.ID, secondfactor.KindEmail, true); err != nil {
 		t.Fatalf("Flags.SetEnabled: %v", err)
 	}
 
@@ -131,7 +131,7 @@ func TestProviderReflectsRealState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AvailableSecondFactors: %v", err)
 	}
-	if len(got) != 2 || got[0] != userauth.SecondFactorTOTP || got[1] != userauth.SecondFactorEmail {
+	if len(got) != 2 || got[0] != secondfactor.KindTOTP || got[1] != secondfactor.KindEmail {
 		t.Errorf("factors = %v, want [totp email]", got)
 	}
 }
@@ -144,9 +144,9 @@ func TestRegistrarHashesAtTheConfiguredCost(t *testing.T) {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	const wantCost = 6
-	s, err := preset.Full(db, preset.Opts{Cost: wantCost, DefaultEnabled: true})
+	s, err := setup.New(db, setup.Opts{Cost: wantCost, DefaultEnabled: true})
 	if err != nil {
-		t.Fatalf("preset.Full: %v", err)
+		t.Fatalf("setup.New: %v", err)
 	}
 
 	u := newUser(t, s, "alice@example.com")
@@ -165,16 +165,16 @@ func TestRegistrarHashesAtTheConfiguredCost(t *testing.T) {
 	}
 }
 
-// TestFullCreatesTheFullSchema records what a full setup costs a consumer's
-// database. A table appearing or vanishing here is a migration for every consumer,
-// so it is worth failing a test over.
-func TestFullCreatesTheFullSchema(t *testing.T) {
+// TestSetupCreatesTheFullSchema records what the full setup costs a consumer's
+// database. A table appearing or vanishing here is a migration for every consumer
+// of this wiring, so it is worth failing a test over.
+func TestSetupCreatesTheFullSchema(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if _, err := preset.Full(db, preset.Opts{Cost: bcrypt.MinCost}); err != nil {
-		t.Fatalf("preset.Full: %v", err)
+	if _, err := setup.New(db, setup.Opts{Cost: bcrypt.MinCost}); err != nil {
+		t.Fatalf("setup.New: %v", err)
 	}
 
 	var got []string
@@ -200,69 +200,9 @@ func TestFullCreatesTheFullSchema(t *testing.T) {
 	}
 }
 
-// TestFullErrorOnClosedDB covers the error paths in Full by passing a closed
-// database connection, which causes the first AutoMigrate to fail.
-func TestFullErrorOnClosedDB(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("get underlying DB: %v", err)
-	}
-	if err := sqlDB.Close(); err != nil {
-		t.Fatalf("close DB: %v", err)
-	}
-
-	if _, err := preset.Full(db, preset.Opts{Cost: bcrypt.MinCost}); err == nil {
-		t.Error("Full with a closed DB returned nil error, want error")
-	}
-}
-
-// TestFullRejectsABadCost proves the password service's validation is not bypassed
-// by the bundle: a cost nobody can use must fail at construction, not at first login.
-func TestFullRejectsABadCost(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	if _, err := preset.Full(db, preset.Opts{Cost: 99}); err == nil {
-		t.Error("Full with an out-of-range cost returned nil error, want error")
-	}
-}
-
-// TestExtraPurgersJoinTheCascade covers the consumer-owned purger hook.
-func TestExtraPurgersJoinTheCascade(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{TranslateError: true, Logger: logger.Discard})
-	if err != nil {
-		t.Fatalf("open sqlite: %v", err)
-	}
-	mine := &recordingPurger{}
-	s, err := preset.Full(db, preset.Opts{Cost: bcrypt.MinCost, DefaultEnabled: true, OnDelete: []user.Purger{mine}})
-	if err != nil {
-		t.Fatalf("preset.Full: %v", err)
-	}
-	u := newUser(t, s, "carol@example.com")
-	if err := s.Users.Delete(u.ID); err != nil {
-		t.Fatalf("Delete: %v", err)
-	}
-	if len(mine.purged) != 1 || mine.purged[0] != u.ID {
-		t.Errorf("consumer purger saw %v, want one purge of %q", mine.purged, u.ID)
-	}
-}
-
-type recordingPurger struct{ purged []string }
-
-func (p *recordingPurger) PurgeUser(userID string) error {
-	p.purged = append(p.purged, userID)
-	return nil
-}
-
-// TestFullWiresTheSessionRegistry proves the two hooks are connected, which is
-// the whole point of doing it here: a consumer wiring by hand can forget, and
-// preset is the answer to "wire everything correctly for me".
-func TestFullWiresTheSessionRegistry(t *testing.T) {
+// TestSetupWiresTheSessionRegistry proves the registry is live: a session
+// created through the service authenticates immediately.
+func TestSetupWiresTheSessionRegistry(t *testing.T) {
 	stores := newStores(t)
 
 	sid, sess, err := stores.Sessions.Create("u-cascade", true)
@@ -278,9 +218,8 @@ func TestFullWiresTheSessionRegistry(t *testing.T) {
 }
 
 // seedUser registers a user and returns the canonical ID the services key on.
-// user.Registrar.Create returns only an error (see
-// demo/internal/demotest/demotest.go:66), so the ID comes from a lookup.
-func seedUser(t *testing.T, stores preset.Stores, loginID, pw string) string {
+// user.Registrar.Create returns only an error, so the ID comes from a lookup.
+func seedUser(t *testing.T, stores setup.Stores, loginID, pw string) string {
 	t.Helper()
 	if err := stores.Registrar.Create(loginID, pw); err != nil {
 		t.Fatalf("Registrar.Create(%q): %v", loginID, err)
@@ -292,7 +231,7 @@ func seedUser(t *testing.T, stores preset.Stores, loginID, pw string) string {
 	return usr.ID
 }
 
-func TestFullRevokesSessionsOnPasswordChange(t *testing.T) {
+func TestSetupRevokesSessionsOnPasswordChange(t *testing.T) {
 	stores := newStores(t)
 	id := seedUser(t, stores, "someone@example.com", "first-password")
 	sid, _, err := stores.Sessions.Create(id, false)
@@ -312,7 +251,7 @@ func TestFullRevokesSessionsOnPasswordChange(t *testing.T) {
 	}
 }
 
-func TestFullCascadesSessionsOnUserDelete(t *testing.T) {
+func TestSetupCascadesSessionsOnUserDelete(t *testing.T) {
 	stores := newStores(t)
 	id := seedUser(t, stores, "gone@example.com", "a-password")
 	sid, _, err := stores.Sessions.Create(id, false)

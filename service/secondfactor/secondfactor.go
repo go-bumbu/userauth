@@ -9,8 +9,15 @@ package secondfactor
 
 import (
 	"fmt"
+)
 
-	"github.com/go-bumbu/userauth"
+// Kind is a kind of second factor that can be required at login.
+type Kind string
+
+const (
+	KindTOTP  Kind = "totp"
+	KindEmail Kind = "email"
+	KindSMS   Kind = "sms"
 )
 
 // Availability reports whether a user has a factor ready to use at login.
@@ -38,17 +45,17 @@ type Provider struct {
 // AvailableSecondFactors reports the user's available factors. A failing
 // check is returned as an error rather than swallowed as "not available":
 // silently dropping a required factor would weaken the login.
-func (p Provider) AvailableSecondFactors(userID string) ([]userauth.SecondFactor, error) {
+func (p Provider) AvailableSecondFactors(userID string) ([]Kind, error) {
 	checks := []struct {
-		kind  userauth.SecondFactor
+		kind  Kind
 		check Availability
 	}{
-		{userauth.SecondFactorTOTP, p.TOTP},
-		{userauth.SecondFactorEmail, p.Email},
-		{userauth.SecondFactorSMS, p.SMS},
+		{KindTOTP, p.TOTP},
+		{KindEmail, p.Email},
+		{KindSMS, p.SMS},
 	}
 
-	var out []userauth.SecondFactor
+	var out []Kind
 	for _, c := range checks {
 		if c.check == nil {
 			continue

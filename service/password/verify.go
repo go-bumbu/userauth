@@ -10,14 +10,12 @@ import (
 )
 
 // ErrUnusableHash reports a stored hash that cannot be checked at all: empty,
-// truncated, or in an algorithm this build does not know. It wraps
-// userauth.ErrUnknownAlgorithm so a caller that only knows the root vocabulary
-// still recognises it.
+// truncated, or in an algorithm this build does not know.
 //
 // It exists so that "wrong password" and "this row is corrupt" are different
 // answers. Before this service they were the same one, and an operator had no
 // way to find out which of the two their users were hitting.
-var ErrUnusableHash = fmt.Errorf("password: stored hash cannot be checked: %w", userauth.ErrUnknownAlgorithm)
+var ErrUnusableHash = errors.New("password: stored hash cannot be checked")
 
 // HashUpgrader replaces a user's stored password hash with a stronger one for
 // the same password. This service uses it for exactly one purpose: upgrading a

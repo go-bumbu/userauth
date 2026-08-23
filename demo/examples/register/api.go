@@ -8,7 +8,8 @@ import (
 	registerhandlers "github.com/go-bumbu/userauth/flow/register/handlers"
 	pendingmemory "github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
 	"github.com/go-bumbu/userauth/loginid"
-	"github.com/go-bumbu/userauth/preset"
+	"github.com/go-bumbu/userauth/service/password"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
 )
@@ -17,12 +18,11 @@ import (
 // the register/handlers preset — the transport SPAs would consume. The demo
 // cannot send email, so the deliverer logs the code to the server console
 // instead.
-func NewAPI(log *slog.Logger, stores preset.Stores) *registerhandlers.JSON {
-	users := stores.Users
+func NewAPI(log *slog.Logger, users *user.Service, pw *password.Service) *registerhandlers.JSON {
 	return registerhandlers.New(registerhandlers.Cfg{
 		Users:   users,
 		Creator: userCreator{users: users},
-		Hasher:  stores.Passwords,
+		Hasher:  pw,
 		Pending: pendingmemory.New(),
 		Codes: verificationcode.NewService(csmemory.New(), verificationcode.Opts{
 			CodeLength: 6,

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/service/secondfactor"
 )
 
@@ -19,7 +18,7 @@ func TestProviderReportsOnlyWiredAndEnabledFactors(t *testing.T) {
 	tests := []struct {
 		name string
 		p    secondfactor.Provider
-		want []userauth.SecondFactor
+		want []secondfactor.Kind
 	}{
 		{
 			name: "nothing wired reports nothing",
@@ -29,18 +28,18 @@ func TestProviderReportsOnlyWiredAndEnabledFactors(t *testing.T) {
 		{
 			name: "an unwired factor is never probed",
 			p:    secondfactor.Provider{TOTP: stub{on: true}},
-			want: []userauth.SecondFactor{userauth.SecondFactorTOTP},
+			want: []secondfactor.Kind{secondfactor.KindTOTP},
 		},
 		{
 			name: "a wired but disabled factor is not reported",
 			p:    secondfactor.Provider{TOTP: stub{on: false}, Email: stub{on: true}},
-			want: []userauth.SecondFactor{userauth.SecondFactorEmail},
+			want: []secondfactor.Kind{secondfactor.KindEmail},
 		},
 		{
 			name: "order is TOTP, email, SMS regardless of wiring order",
 			p:    secondfactor.Provider{SMS: stub{on: true}, TOTP: stub{on: true}, Email: stub{on: true}},
-			want: []userauth.SecondFactor{
-				userauth.SecondFactorTOTP, userauth.SecondFactorEmail, userauth.SecondFactorSMS,
+			want: []secondfactor.Kind{
+				secondfactor.KindTOTP, secondfactor.KindEmail, secondfactor.KindSMS,
 			},
 		},
 	}

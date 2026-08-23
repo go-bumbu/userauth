@@ -62,10 +62,6 @@ func TestVerify(t *testing.T) {
 				if !errors.Is(err, password.ErrUnusableHash) {
 					t.Fatalf("Verify: err = %v, want password.ErrUnusableHash", err)
 				}
-				// callers that only know the root vocabulary must recognise it too
-				if !errors.Is(err, userauth.ErrUnknownAlgorithm) {
-					t.Errorf("Verify: err = %v, want it to wrap userauth.ErrUnknownAlgorithm", err)
-				}
 				if ok {
 					t.Error("Verify reported success for an unusable hash")
 				}

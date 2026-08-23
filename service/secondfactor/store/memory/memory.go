@@ -6,13 +6,12 @@ package memory
 import (
 	"sync"
 
-	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/service/secondfactor"
 )
 
 type flagKey struct {
 	userID string
-	factor userauth.SecondFactor
+	factor secondfactor.Kind
 }
 
 // Store keeps one flag per user and factor in a map. Safe for concurrent use.
@@ -28,14 +27,14 @@ func New() *Store {
 }
 
 // Enabled reports whether the user turned the factor on; an unset flag is off.
-func (s *Store) Enabled(userID string, factor userauth.SecondFactor) (bool, error) {
+func (s *Store) Enabled(userID string, factor secondfactor.Kind) (bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.flags[flagKey{userID, factor}], nil
 }
 
 // SetEnabled turns the factor on or off for the user.
-func (s *Store) SetEnabled(userID string, factor userauth.SecondFactor, enabled bool) error {
+func (s *Store) SetEnabled(userID string, factor secondfactor.Kind, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.flags[flagKey{userID, factor}] = enabled
