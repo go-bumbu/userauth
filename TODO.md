@@ -21,9 +21,12 @@ Notes for editors:
 
 # Review items
 
-- [ ] why do we need userstore/static user
-- [ ] review the present package
-- [ ] Review the root userauth package
+- [x] why do we need userstore/static user
+  Resolved by removal: userstore/staticusers is gone; "reintriduce static users" under Food for thought is the surviving question.
+- [x] review the present package
+  Resolved: the preset package was removed; reference wiring lives in demo/setup (docs/agents/migration-remove-preset.md).
+- [x] Review the root userauth package
+  Resolved: root leaned to core vocabulary, hash.go facade removed; the governing rule is in docs/agents/migration-userauth-vocabulary.md.
 
 # Sessions
 
@@ -37,7 +40,9 @@ Notes for editors:
 - [ ] allow multiple user stores (use-case: DB users + predefined static ones)
 - [ ] API middleware: a function that inspects the request context and returns info about the user
   - [ ] also allow running with no authentication (e.g. fe26)
-- [ ] Token-based auth (JWT / opaque tokens)
+- [x] Opaque token auth (personal access tokens)
+  service/pat + flow/pat (with handlers) + auth/tokenauth cover the opaque-token path end to end.
+- [ ] JWT-based auth
 - [ ] OAuth2 / OIDC provider support
 - [ ] Review tokenauth Enforce policy
   tokenauth enforce stops chain evaluation only when a token is presented and invalid; absent tokens fall through (unlike headerauth, which stops on absence). Revisit this asymmetry once real consumers exist.
@@ -75,7 +80,8 @@ Notes for editors:
 
 # Placement & structure
 
-- [ ] rename package to userauth
+- [x] rename package to userauth
+  Already true since the initial import: module github.com/go-bumbu/userauth, root package userauth.
 - [ ] flow/register/invite → service/invite?
   Already Service + Store + Opts with two backends, i.e. service-shaped; nested only because registration is its single consumer. Move it when a second consumer appears (an admin UI issuing invites, or a second flow) — not before.
 
