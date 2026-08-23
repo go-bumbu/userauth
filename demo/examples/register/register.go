@@ -15,7 +15,6 @@ import (
 	"github.com/go-bumbu/userauth/demo/web"
 	regflow "github.com/go-bumbu/userauth/flow/register"
 	pendingmemory "github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
-	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/password"
 	"github.com/go-bumbu/userauth/service/user"
 	"github.com/go-bumbu/userauth/service/verificationcode"
@@ -81,9 +80,12 @@ func NewForms(log *slog.Logger, users *user.Service, pw *password.Service, rnd *
 				// a real deployment would wire an SMTP deliverer instead of the board
 				regflow.EmailCheck{Codes: codes, Deliver: board},
 			},
-			Pending:        pendingmemory.New(),
-			UsernameFormat: loginid.Email,
-			Logger:         log,
+			Pending: pendingmemory.New(),
+			// stricter than the shared user service (which accepts any login
+			// ID, so the open flow above keeps working): this flow verifies
+			// the login ID as an email address, so it must be one
+			LoginID: user.LoginIDEmail,
+			Logger:  log,
 		},
 	}
 }

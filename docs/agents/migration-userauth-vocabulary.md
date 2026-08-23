@@ -6,6 +6,12 @@ and a `Session` type, held together only to dodge import cycles. It now holds
 **core vocabulary only**, and the behavioural interfaces live where they are
 consumed.
 
+> **Superseded in part:** the `loginid` leaf package this migration created was
+> itself [dissolved into `service/user`](migration-loginid-into-user.md) — the
+> service owns the constraint and `flow/register` consumes it through the
+> `register.LoginIDValidator` interface. Rows below naming `loginid` describe
+> this migration's state, not the current one.
+>
 > **Superseded in part:** the read-only user path was later removed entirely —
 > `userstore/staticusers`, `userauth.TOTPData`, `service/totp.TOTPGetter` and
 > `totp.FromGetter` are gone. Out-of-band/file-provisioned users are no longer

@@ -63,7 +63,7 @@ policy: it reports which of totp/email/sms a user has enabled. Compose a
 | User registration | Implemented | `user.Registrar` hashes through `service/password` and delegates to `service/user`, which enforces the username format. The store never sees a plaintext password |
 | Password policy | Implemented | `service/password` — `Opts.MinLength` (characters) + `Opts.Validators` for breach lists and the like; `register.Flow.Password` and the profile example render the message |
 | bcrypt cost migration | Implemented | `service/password` re-hashes on a successful `Verify` when the stored hash is cheaper than `Opts.Cost`, writing through `Opts.Rehash`; only ever raises the cost, and a failed write never fails the login |
-| Username format policy | Implemented | `loginid.Format` (any/email/plain), `loginid.Validate`, enforced by `service/user` on create **and** on `SetLoginID` |
+| Username format policy | Implemented | `user.LoginIDFormat` (any/email/plain), owned by `service/user` and enforced on create **and** on `SetLoginID`; `register.Flow.LoginID` consumes it as a validator (`*user.Service` or a `user.LoginIDFormat` value) |
 | Pending email change | Store only | `flow/emailchange` — `Store.Set`/`Get`/`Consume` over `user_pending_email_changes` (caller hashes the code), with memory and GORM implementations. The request → verify → apply **engine is not implemented** |
 
 ## Verification codes and delivery

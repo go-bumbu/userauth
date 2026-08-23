@@ -7,7 +7,6 @@ import (
 	"github.com/go-bumbu/userauth/demo/internal/deliver"
 	registerhandlers "github.com/go-bumbu/userauth/flow/register/handlers"
 	pendingmemory "github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
-	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/password"
 	"github.com/go-bumbu/userauth/service/user"
 	"github.com/go-bumbu/userauth/service/verificationcode"
@@ -29,8 +28,8 @@ func NewAPI(log *slog.Logger, users *user.Service, pw *password.Service) *regist
 			Expiry:     10 * time.Minute,
 		}),
 		// a real deployment would wire deliver/smtp instead
-		Deliver:        deliver.Log{Logger: log, Msg: "register api: verification code issued"},
-		UsernameFormat: loginid.Email,
-		Logger:         log,
+		Deliver: deliver.Log{Logger: log, Msg: "register api: verification code issued"},
+		LoginID: user.LoginIDEmail, // the login ID doubles as the verification address
+		Logger:  log,
 	})
 }

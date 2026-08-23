@@ -15,8 +15,8 @@ import (
 	invitememory "github.com/go-bumbu/userauth/flow/register/invite/memory"
 	"github.com/go-bumbu/userauth/flow/register/pendingstore/memory"
 	"github.com/go-bumbu/userauth/internal/hashutil"
-	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/password"
+	"github.com/go-bumbu/userauth/service/user"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 	csmemory "github.com/go-bumbu/userauth/service/verificationcode/store/memory"
 	"golang.org/x/crypto/bcrypt"
@@ -249,8 +249,8 @@ func TestOpenRegistrationValidation(t *testing.T) {
 		}
 	})
 
-	t.Run("login ID format is enforced", func(t *testing.T) {
-		f := newFixture(func(f *fixture) { f.flow.UsernameFormat = loginid.Email })
+	t.Run("login ID policy is enforced", func(t *testing.T) {
+		f := newFixture(func(f *fixture) { f.flow.LoginID = user.LoginIDEmail })
 		var vErr *register.ValidationError
 		if _, err := start(t, f, register.StartInput{LoginID: "not-an-email", Password: "pw"}); !errors.As(err, &vErr) {
 			t.Fatalf("want ValidationError for non-email login, got %v", err)
@@ -260,6 +260,32 @@ func TestOpenRegistrationValidation(t *testing.T) {
 			t.Fatalf("want email login accepted, got res=%+v err=%v", res, err)
 		}
 		if f.creator.users[0].Email != "a@example.com" {
+			t.Errorf("want email defaulted from login ID, got %q", f.creator.users[0].Email)
+		}
+	})
+
+	t.Run("custom login ID validator message is surfaced", func(t *testing.T) {
+		f := newFixture(func(f *fixture) {
+			f.flow.LoginID = register.LoginIDValidatorFunc(func(loginID string) error {
+				return errors.New("username is reserved")
+			})
+		})
+		var vErr *register.ValidationError
+		_, err := start(t, f, register.StartInput{LoginID: "root", Password: "pw"})
+		if !errors.As(err, &vErr) {
+			t.Fatalf("want ValidationError, got %v", err)
+		}
+		if vErr.Msg != "username is reserved" {
+			t.Errorf("want validator message surfaced, got %q", vErr.Msg)
+		}
+	})
+
+	t.Run("email defaults from an email-shaped login ID without a validator", func(t *testing.T) {
+		f := newFixture(nil)
+		if _, err := start(t, f, register.StartInput{LoginID: "b@example.com", Password: "pw"}); err != nil {
+			t.Fatal(err)
+		}
+		if f.creator.users[0].Email != "b@example.com" {
 			t.Errorf("want email defaulted from login ID, got %q", f.creator.users[0].Email)
 		}
 	})

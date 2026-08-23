@@ -6,7 +6,6 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/flow/register"
-	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/verificationcode"
 )
 
@@ -35,11 +34,11 @@ type Cfg struct {
 	// satisfies this). Nil disables invite gating.
 	Invites register.InviteConsumer
 
-	Password       register.PasswordValidator // optional; default requires non-empty
-	UsernameFormat loginid.Format
-	Session        register.SessionCreator // optional: auto-login after registration
-	Expiry         time.Duration           // pending lifetime; default register.DefaultPendingExpiry
-	Logger         *slog.Logger
+	Password register.PasswordValidator // optional; default requires non-empty
+	LoginID  register.LoginIDValidator  // optional; default requires non-empty
+	Session  register.SessionCreator    // optional: auto-login after registration
+	Expiry   time.Duration              // pending lifetime; default register.DefaultPendingExpiry
+	Logger   *slog.Logger
 }
 
 // New returns JSON endpoints for self-registration, composing the checks
@@ -55,16 +54,16 @@ func New(cfg Cfg) *JSON {
 	}
 	return &JSON{
 		Flow: &register.Flow{
-			Users:          cfg.Users,
-			Creator:        cfg.Creator,
-			Hasher:         cfg.Hasher,
-			Checks:         checks,
-			Pending:        cfg.Pending,
-			Password:       cfg.Password,
-			UsernameFormat: cfg.UsernameFormat,
-			Session:        cfg.Session,
-			Expiry:         cfg.Expiry,
-			Logger:         cfg.Logger,
+			Users:    cfg.Users,
+			Creator:  cfg.Creator,
+			Hasher:   cfg.Hasher,
+			Checks:   checks,
+			Pending:  cfg.Pending,
+			Password: cfg.Password,
+			LoginID:  cfg.LoginID,
+			Session:  cfg.Session,
+			Expiry:   cfg.Expiry,
+			Logger:   cfg.Logger,
 		},
 		Logger: cfg.Logger,
 	}

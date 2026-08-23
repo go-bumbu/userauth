@@ -26,7 +26,7 @@ register.Flow
   .Checks          []Check             optional — EmailCheck, InviteCheck, custom
   .Pending         PendingStore        required for round-trip checks (email)
   .Password        PasswordValidator   optional — default requires non-empty (*password.Service fits)
-  .UsernameFormat  loginid.Format
+  .LoginID         LoginIDValidator    optional — default requires non-empty (*user.Service fits; user.LoginIDEmail for a stricter per-flow format)
   .Session         SessionCreator      optional — auto-login after creation (cookieauth.Manager fits)
   .Expiry          time.Duration       pending lifetime, default 30m
 ```

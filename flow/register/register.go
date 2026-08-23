@@ -27,11 +27,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"strings"
 	"time"
 
 	"github.com/go-bumbu/userauth"
-	"github.com/go-bumbu/userauth/loginid"
 )
 
 // DefaultPendingExpiry bounds how long a pending registration stays valid.
@@ -110,6 +110,21 @@ type PasswordValidatorFunc func(pw string) error
 
 func (f PasswordValidatorFunc) ValidatePassword(pw string) error { return f(pw) }
 
+// LoginIDValidator rejects unacceptable login identifiers, beyond the
+// non-empty check the flow always makes. The returned error message is shown
+// to the user. *user.Service satisfies it — wire the deployment's service so
+// registration rejects exactly what account creation would reject — and so
+// does user.LoginIDFormat itself, for a flow that needs a stricter format
+// than the service's.
+type LoginIDValidator interface {
+	ValidateLoginID(loginID string) error
+}
+
+// LoginIDValidatorFunc adapts a function to the LoginIDValidator interface.
+type LoginIDValidatorFunc func(loginID string) error
+
+func (f LoginIDValidatorFunc) ValidateLoginID(loginID string) error { return f(loginID) }
+
 // InviteConsumer validates and consumes invite codes. *invite.Service
 // satisfies this. Validate is a read-only courtesy check at Start; Consume
 // is the authoritative, atomic use at account creation.
@@ -162,14 +177,14 @@ type Flow struct {
 	// Hasher hashes the chosen password. Required: pass the same
 	// *password.Service the rest of the deployment uses, so a self-registered
 	// account is hashed at the cost the operator configured.
-	Hasher         PasswordHasher
-	Checks         []Check           // empty = open registration
-	Pending        PendingStore      // required for round-trip checks
-	Password       PasswordValidator // optional; default requires non-empty
-	UsernameFormat loginid.Format
-	Session        SessionCreator // optional: auto-login after creation
-	Expiry         time.Duration  // pending lifetime; defaults to DefaultPendingExpiry
-	Logger         *slog.Logger   // optional; defaults to slog.Default()
+	Hasher   PasswordHasher
+	Checks   []Check           // empty = open registration
+	Pending  PendingStore      // required for round-trip checks
+	Password PasswordValidator // optional; default requires non-empty
+	LoginID  LoginIDValidator  // optional; default requires non-empty
+	Session  SessionCreator    // optional: auto-login after creation
+	Expiry   time.Duration     // pending lifetime; defaults to DefaultPendingExpiry
+	Logger   *slog.Logger      // optional; defaults to slog.Default()
 }
 
 func (f *Flow) logger() *slog.Logger {
@@ -240,18 +255,22 @@ func (f *Flow) userExists(loginID string) (bool, error) {
 }
 
 // validateStart normalizes and validates the start input: login ID presence
-// and format (defaulting the email from an email-shaped login ID), login
+// and policy (defaulting the email from an email-shaped login ID), login
 // availability, and the password policy.
 func (f *Flow) validateStart(in *StartInput) error {
 	in.LoginID = strings.TrimSpace(in.LoginID)
 	if in.LoginID == "" {
 		return &ValidationError{Msg: "login is required"}
 	}
-	if err := loginid.Validate(in.LoginID, f.UsernameFormat); err != nil {
-		return &ValidationError{Msg: err.Error()}
+	if f.LoginID != nil {
+		if err := f.LoginID.ValidateLoginID(in.LoginID); err != nil {
+			return &ValidationError{Msg: err.Error()}
+		}
 	}
-	if f.UsernameFormat == loginid.Email && in.Email == "" {
-		in.Email = in.LoginID
+	if in.Email == "" {
+		if _, err := mail.ParseAddress(in.LoginID); err == nil {
+			in.Email = in.LoginID
+		}
 	}
 	if in.Email == "" && f.checkByID(CheckEmail) != nil {
 		return &ValidationError{Msg: "email is required"}

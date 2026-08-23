@@ -8,7 +8,6 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/internal/hashutil"
-	"github.com/go-bumbu/userauth/loginid"
 	"github.com/google/uuid"
 )
 
@@ -32,7 +31,7 @@ const (
 // with NewService.
 type Service struct {
 	store          Store
-	format         loginid.Format
+	format         LoginIDFormat
 	defaultEnabled bool
 	listLimit      int
 	listMax        int
@@ -46,8 +45,8 @@ type Service struct {
 type Opts struct {
 	// UsernameFormat is the policy for login identifiers — email, plain, or any
 	// (the default). It is enforced when an account is created and when its login
-	// ID changes.
-	UsernameFormat loginid.Format
+	// ID changes, and exposed to early validators through ValidateLoginID.
+	UsernameFormat LoginIDFormat
 
 	// DefaultEnabled makes accounts created without an explicit Enabled flag
 	// usable immediately. Off by default: an account nobody vetted should not be
@@ -174,10 +173,7 @@ func (s *Service) record(d Draft) (Record, error) {
 		}
 		return Record{}, ErrPlaintextPassword
 	}
-	if d.LoginID == "" {
-		return Record{}, errors.New("user: login ID cannot be empty")
-	}
-	if err := loginid.Validate(d.LoginID, s.format); err != nil {
+	if err := s.ValidateLoginID(d.LoginID); err != nil {
 		return Record{}, err
 	}
 	if d.PasswordHash == "" {
@@ -297,14 +293,23 @@ func (s *Service) Delete(userID string) error {
 	return nil
 }
 
+// ValidateLoginID reports whether a login ID would be accepted by CreateUser
+// and SetLoginID: non-empty and conforming to the configured format. The error
+// message is written for the end user. It satisfies register.LoginIDValidator,
+// so a registration flow wired with this service rejects a bad login ID before
+// anything is stored — the same policy that would reject it at creation.
+func (s *Service) ValidateLoginID(loginID string) error {
+	if loginID == "" {
+		return errors.New("user: login ID cannot be empty")
+	}
+	return s.format.ValidateLoginID(loginID)
+}
+
 // SetLoginID changes the login identifier. The canonical identity is untouched,
 // so sessions, second-factor enrolments and satellite data survive the rename.
 // The new login ID must satisfy the configured format and must not be taken.
 func (s *Service) SetLoginID(userID, newLoginID string) error {
-	if newLoginID == "" {
-		return errors.New("user: login ID cannot be empty")
-	}
-	if err := loginid.Validate(newLoginID, s.format); err != nil {
+	if err := s.ValidateLoginID(newLoginID); err != nil {
 		return err
 	}
 	return s.store.Update(userID, Patch{LoginID: &newLoginID})

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/go-bumbu/userauth"
-	"github.com/go-bumbu/userauth/loginid"
 	"github.com/go-bumbu/userauth/service/user"
 	"github.com/go-bumbu/userauth/service/user/store/memory"
 	"github.com/google/uuid"
@@ -107,17 +106,17 @@ func TestCreateUserMintsAUUIDv7(t *testing.T) {
 
 func TestCreateUserValidatesLoginID(t *testing.T) {
 	tests := map[string]struct {
-		format  loginid.Format
+		format  user.LoginIDFormat
 		loginID string
 		wantErr bool
 	}{
-		"email format rejects a plain name":    {loginid.Email, "bob", true},
-		"email format accepts an address":      {loginid.Email, "bob@example.com", false},
-		"plain format rejects an address":      {loginid.Plain, "bob@example.com", true},
-		"plain format accepts a plain name":    {loginid.Plain, "bob", false},
-		"any format accepts a plain name":      {loginid.Any, "bob", false},
-		"any format accepts an address":        {loginid.Any, "bob@example.com", false},
-		"an empty login ID is always rejected": {loginid.Any, "", true},
+		"email format rejects a plain name":    {user.LoginIDEmail, "bob", true},
+		"email format accepts an address":      {user.LoginIDEmail, "bob@example.com", false},
+		"plain format rejects an address":      {user.LoginIDPlain, "bob@example.com", true},
+		"plain format accepts a plain name":    {user.LoginIDPlain, "bob", false},
+		"any format accepts a plain name":      {user.LoginIDAny, "bob", false},
+		"any format accepts an address":        {user.LoginIDAny, "bob@example.com", false},
+		"an empty login ID is always rejected": {user.LoginIDAny, "", true},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -312,7 +311,7 @@ func TestListAndCount(t *testing.T) {
 }
 
 func TestSetLoginIDRevalidatesFormat(t *testing.T) {
-	svc, _ := newService(t, user.Opts{UsernameFormat: loginid.Email})
+	svc, _ := newService(t, user.Opts{UsernameFormat: user.LoginIDEmail})
 	created, err := svc.CreateUser(user.Draft{LoginID: "alice@example.com", PasswordHash: hashOf(t, "pw")})
 	if err != nil {
 		t.Fatalf("CreateUser: %v", err)

@@ -7,7 +7,8 @@ pending email change into `flow/emailchange`, and `preset` moved to the top leve
 > **Later superseded in part** by the [root-vocabulary refactor](migration-userauth-vocabulary.md):
 > `UserUpdater` and `UserRegistrar` were removed (use the concrete `*user.Service`
 > and `user.Registrar`), and `UsernameFormat` / `ValidateLoginID` moved to the
-> `loginid` package. Any "unchanged" claims below about those symbols no longer hold.
+> `loginid` package — itself since [dissolved into `service/user`](migration-loginid-into-user.md)
+> as `user.LoginIDFormat`. Any "unchanged" claims below about those symbols no longer hold.
 >
 > The `preset` package was itself **removed on 2026-08-23**
 > ([migration-remove-preset.md](migration-remove-preset.md)): wherever this doc
