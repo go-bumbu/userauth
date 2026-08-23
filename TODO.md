@@ -53,6 +53,16 @@ Notes for editors:
   Left entirely to the consumer, with no guidance or helpers. SameSite=Lax (auth/cookieauth/cookieattrs.go) is now the only mitigation the library provides; it withholds the cookie from cross-site POSTs but is not a substitute for tokens.
 - [x] Session cookies use SameSite=None
   Fixed: auth/cookieauth/cookieattrs.go is now the single source of truth for Path/HttpOnly/Secure/SameSite, applied by NewCookieStore, NewFsStore (previously gorilla's bare defaults) and the registry session-id cookie alike. Default SameSite=Lax; Cfg.SameSite opts the registry flavour back into None. One //nolint:gosec remains, on the single cookie literal, because G124 cannot prove a non-constant value. See docs/agents/migration-cookie-samesite.md.
+- [x] Login codes delivered to unverified addresses
+  Fixed: login.CodeMethod resolves only a verified primary email, and the LoginID fallback is gone (docs/agents/migration-verified-code-recipient.md). The primary email was a credential-delivery channel with no proof behind it, so any path writing an unverified address could redirect every future login code. Phase 0 of docs/superpowers/specs/2026-08-23-emailchange-engine-design.md.
+- [ ] ResendLimiter belongs in service/throttle
+  It is a generic backoff living in flow/login, and flow/emailchange plus flow/passwordreset are its second and third consumers — the repo's own "move it when a second consumer appears" trigger. It also discards the retry-after it computes, and has no absolute cap or per-target counter, so it does not bound mail to many different recipients. Phase 1 of the email-change design.
+- [ ] verificationcode cannot invalidate a code it issued
+  There is no delete primitive on CodeStore, so a cancelled or undeliverable ceremony leaves a live code. Phase 1 of the email-change design.
+- [ ] Verification code channels are not purpose-bound
+  Codes key on (channel, userID) only and nothing records why a code was issued, so sharing a channel between two flows makes each flow's code valid for the other. Needs Service.Channel() plus a construction-time check in every consuming flow. Phase 1 of the email-change design.
+- [ ] Email uniqueness is unenforced
+  Nothing stops two accounts holding the same verified address, which makes a future password-reset lookup by address ambiguous across two users. Needs a claims table in service/user with the constraint in the write transaction. Phase 2 of the email-change design.
 
 # Error handling & observability
 
@@ -74,7 +84,7 @@ Notes for editors:
 # Flows to build
 
 - [ ] Pending email change engine
-  The store exists (flow/emailchange: contract + store/{memory,db} + storetest). Missing is the engine: a multi-step request → verify → apply composing verificationcode, so nobody hand-rolls the code hashing.
+  The store exists (flow/emailchange: contract + store/{memory,db} + storetest). Designed in docs/superpowers/specs/2026-08-23-emailchange-engine-design.md; Phase 3 there. The design reshapes the shipped store contract (CodeHash out, Slot/PrevEmail/RequestID in) and depends on Phases 1-2.
 - [ ] Password reset / account recovery flow
   Recovery codes exist but there is no email-based password reset. Proposed as flow/passwordreset composing verificationcode (the code) + service/password (the new hash) — a flow, not a service.
 
