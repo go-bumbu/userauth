@@ -215,6 +215,8 @@ func TestFlowEmailPlusTOTP(t *testing.T) {
 	// as first factor, TOTP as second.
 	policy := login.RequireAny(login.Chain{"email", "totp"})
 	f := newFixture(policy)
+	f.users.Users[0].Email2FA = "alice@example.com"
+	f.users.Users[0].EmailVerified = true
 
 	initiate(t, f, "alice", "email")
 	if f.deliverer.code == "" {
@@ -244,6 +246,8 @@ func TestFlowAlternativeChains(t *testing.T) {
 
 	t.Run("email chain completes alone", func(t *testing.T) {
 		f := newFixture(policy)
+		f.users.Users[1].Email2FA = "bob@example.com"
+		f.users.Users[1].EmailVerified = true
 		initiate(t, f, "bob", "email")
 		res := submit(t, f, "bob", "email", f.deliverer.code)
 		if !res.OK || !res.Done {
@@ -290,6 +294,8 @@ func TestFlowInitiate(t *testing.T) {
 
 	t.Run("resend limiter silently skips issuance", func(t *testing.T) {
 		f := newFixture(policy)
+		f.users.Users[1].Email2FA = "bob@example.com"
+		f.users.Users[1].EmailVerified = true
 		f.flow.Resend = &login.ResendLimiter{Store: throttlememory.New()}
 
 		initiate(t, f, "bob", "email")

@@ -284,7 +284,7 @@ func (a acceptRecovery) VerifyRecoveryCode(_ string, code string) (bool, error) 
 
 func emailCodeFixture() (*handlers.JSON, *captureDeliverer, *captureLogin) {
 	users := &fakeUsers{Users: []fakeUser{
-		{Id: "demo@example.com", Enabled: true},
+		{Id: "demo@example.com", Enabled: true, Email2FA: "demo@example.com", EmailVerified: true},
 	}}
 	deliverer := &captureDeliverer{}
 	session := &captureLogin{}

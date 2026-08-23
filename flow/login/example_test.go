@@ -73,7 +73,7 @@ func Example_emailPlusTOTP() {
 	// in a real deployment the secret is provisioned during TOTP enrolment
 	key, _ := totp.Generate(totp.GenerateOpts{Issuer: "example", AccountName: "alice@example.com"})
 	users := &fakeUsers{Users: []fakeUser{
-		{Id: "alice@example.com", Enabled: true, TOTPSecret: key.Secret()},
+		{Id: "alice@example.com", Enabled: true, TOTPSecret: key.Secret(), Email2FA: "alice@example.com", EmailVerified: true},
 	}}
 	codes := verificationcode.NewService(csmemory.New(), verificationcode.Opts{})
 	mail := &printDeliverer{}
@@ -118,7 +118,7 @@ func Example_emailPlusTOTP() {
 // completes first.
 func Example_alternativeChains() {
 	users := &fakeUsers{Users: []fakeUser{
-		{Id: "bob", HashPw: hashutil.MustHashPassword("secret"), Enabled: true},
+		{Id: "bob", HashPw: hashutil.MustHashPassword("secret"), Enabled: true, Email2FA: "bob@example.com", EmailVerified: true},
 	}}
 	codes := verificationcode.NewService(csmemory.New(), verificationcode.Opts{})
 	mail := &printDeliverer{}

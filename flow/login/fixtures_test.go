@@ -12,11 +12,12 @@ import (
 // so tests assert on a readable identity; TOTPSecret/Email2FA presence drives
 // second-factor availability.
 type fakeUser struct {
-	Id         string
-	HashPw     string
-	Enabled    bool
-	TOTPSecret string
-	Email2FA   string
+	Id            string
+	HashPw        string
+	Enabled       bool
+	TOTPSecret    string
+	Email2FA      string
+	EmailVerified bool
 }
 
 // fakeUsers is a read-only UserGetter and SecondFactorProvider over a static
@@ -26,7 +27,14 @@ type fakeUsers struct{ Users []fakeUser }
 func (f *fakeUsers) GetUser(id string) (userauth.User, error) {
 	for _, u := range f.Users {
 		if u.Id == id {
-			return userauth.User{ID: u.Id, LoginID: u.Id, HashPw: u.HashPw, Enabled: u.Enabled, PrimaryEmail: u.Email2FA}, nil
+			return userauth.User{
+				ID:                   u.Id,
+				LoginID:              u.Id,
+				HashPw:               u.HashPw,
+				Enabled:              u.Enabled,
+				PrimaryEmail:         u.Email2FA,
+				PrimaryEmailVerified: u.EmailVerified,
+			}, nil
 		}
 	}
 	return userauth.User{}, userauth.ErrUserNotFound
