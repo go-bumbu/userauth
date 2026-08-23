@@ -266,3 +266,27 @@ func TestSetupCascadesSessionsOnUserDelete(t *testing.T) {
 		t.Error("a deleted user's session survived the cascade")
 	}
 }
+
+func TestSeedGivesEmailAccountsAVerifiedPrimaryAddress(t *testing.T) {
+	stores := newStores(t)
+	if err := setup.Seed(stores); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	for _, a := range setup.SeedAccounts {
+		u, err := stores.Users.GetUserByLogin(a.ID)
+		if err != nil {
+			t.Fatalf("get %q: %v", a.ID, err)
+		}
+		if a.Email == "" {
+			continue
+		}
+		if u.PrimaryEmail != a.Email {
+			t.Errorf("%q: PrimaryEmail = %q, want %q", a.ID, u.PrimaryEmail, a.Email)
+		}
+		// the email-code login example cannot deliver without this
+		if !u.PrimaryEmailVerified {
+			t.Errorf("%q: PrimaryEmailVerified = false, want true", a.ID)
+		}
+	}
+}
