@@ -382,6 +382,13 @@ func (f *Flow) Initiate(r *http.Request, loginID, methodID string) error {
 	}
 
 	if err := init.Initiate(r.Context(), user); err != nil {
+		if errors.Is(err, errNoRecipient) {
+			// Expected, not a failure: the user has no address anyone has proven
+			// control of. Debug, per the error policy's log-level rule.
+			f.logger().Debug("login: initiation skipped, no verified delivery address",
+				"userID", user.ID, "method", methodID)
+			return nil
+		}
 		f.logger().Error("login: initiation failed", "userID", user.ID, "method", methodID, "error", err)
 	}
 	return nil

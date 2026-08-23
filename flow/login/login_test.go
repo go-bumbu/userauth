@@ -1,9 +1,12 @@
 package login_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -374,5 +377,71 @@ func TestFlowSecondFactorAfter(t *testing.T) {
 	res = submit(t, f, "alice", "totp", totpCode(t))
 	if !res.OK || !res.Done {
 		t.Fatalf("TOTP should complete alice's login, got %+v", res)
+	}
+}
+
+func TestInitiateIsSilentForAUserWithNoVerifiedAddress(t *testing.T) {
+	users := &fakeUsers{Users: []fakeUser{
+		// enabled, has an address, but EmailVerified is deliberately false
+		{Id: "u1@example.com", Enabled: true, Email2FA: "u1@example.com"},
+	}}
+	issuer := &recordingIssuer{}
+	deliverer := &recordingDeliverer{}
+
+	f := &login.Flow{
+		Users: users,
+		Methods: []login.Method{login.CodeMethod{
+			MethodID: login.MethodEmail,
+			Issuer:   issuer,
+			Deliver:  deliverer,
+		}},
+		Policy:   login.RequireAny(login.Chain{login.MethodEmail}),
+		Attempts: memory.New(),
+		Session:  &captureLogin{},
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/login", nil)
+	if err := f.Initiate(req, "u1@example.com", login.MethodEmail); err != nil {
+		t.Fatalf("Initiate must stay enumeration-safe and return nil, got %v", err)
+	}
+	if issuer.calls != 0 {
+		t.Errorf("generated %d codes, want 0", issuer.calls)
+	}
+	if len(deliverer.to) != 0 {
+		t.Errorf("delivered to %v, want no delivery", deliverer.to)
+	}
+}
+
+func TestInitiateLogsAMissingVerifiedAddressAtDebug(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	users := &fakeUsers{Users: []fakeUser{
+		{Id: "u1@example.com", Enabled: true, Email2FA: "u1@example.com"},
+	}}
+	f := &login.Flow{
+		Users: users,
+		Methods: []login.Method{login.CodeMethod{
+			MethodID: login.MethodEmail,
+			Issuer:   &recordingIssuer{},
+			Deliver:  &recordingDeliverer{},
+		}},
+		Policy:   login.RequireAny(login.Chain{login.MethodEmail}),
+		Attempts: memory.New(),
+		Session:  &captureLogin{},
+		Logger:   logger,
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/login", nil)
+	if err := f.Initiate(req, "u1@example.com", login.MethodEmail); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	out := buf.String()
+	if !strings.Contains(out, "level=DEBUG") {
+		t.Errorf("expected a DEBUG record, got:\n%s", out)
+	}
+	if strings.Contains(out, "level=ERROR") {
+		t.Errorf("a user without a verified address is expected, not an error:\n%s", out)
 	}
 }
