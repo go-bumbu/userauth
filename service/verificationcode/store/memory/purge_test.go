@@ -3,6 +3,8 @@ package memory
 import (
 	"testing"
 	"time"
+
+	"github.com/go-bumbu/userauth/service/verificationcode"
 )
 
 func TestPurgeUser(t *testing.T) {
@@ -20,10 +22,10 @@ func TestPurgeUser(t *testing.T) {
 		t.Fatalf("PurgeUser: %v", err)
 	}
 
-	if ok, _ := s.ConsumeCode("u1", "hash1", 5); ok {
+	if out, _ := s.ConsumeCode("u1", "hash1", 5); out == verificationcode.Consumed {
 		t.Error("u1's code still works after purge")
 	}
-	if ok, _ := s.ConsumeCode("u2", "hash2", 5); !ok {
+	if out, _ := s.ConsumeCode("u2", "hash2", 5); out != verificationcode.Consumed {
 		t.Error("u2's code was affected by u1's purge")
 	}
 }

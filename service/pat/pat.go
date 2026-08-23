@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-bumbu/userauth"
 	"github.com/go-bumbu/userauth/internal/hashutil"
+	"github.com/go-bumbu/userauth/service/cipher"
 )
 
 // TokenRecord is what the store persists. All fields are opaque to the store:
@@ -52,20 +53,16 @@ type TokenStore interface {
 }
 
 // ErrTokenNotFound is returned for absent or foreign tokens.
-var ErrTokenNotFound = errors.New("token not found")
+var ErrTokenNotFound = errors.New("pat: token not found")
 
 // ErrTooManyTokens is returned by Mint when the per-user limit is reached.
-var ErrTooManyTokens = errors.New("too many tokens")
+var ErrTooManyTokens = errors.New("pat: too many tokens")
 
 // ErrInvalidName is returned by Mint for an empty or over-long name.
-var ErrInvalidName = errors.New("invalid token name")
+var ErrInvalidName = errors.New("pat: invalid token name")
 
 // ErrInvalidExpiry is returned by Mint for an expiry in the past.
-var ErrInvalidExpiry = errors.New("invalid token expiry")
-
-// ErrNoCipher is returned when a recoverable operation is requested but no
-// SecretCipher is configured.
-var ErrNoCipher = errors.New("no secret cipher configured")
+var ErrInvalidExpiry = errors.New("pat: invalid token expiry")
 
 // ErrNotRecoverable is returned by VerifyMatch for hash-only tokens, whose
 // secret cannot be recovered. Deliberately distinguishable from a failed
@@ -73,7 +70,7 @@ var ErrNoCipher = errors.New("no secret cipher configured")
 // this token" instead of "wrong credentials". Consumers must not surface the
 // distinction between "unknown token" and ErrNotRecoverable to unauthenticated
 // callers (it reveals a token-ID existence oracle).
-var ErrNotRecoverable = errors.New("token secret is not recoverable")
+var ErrNotRecoverable = errors.New("pat: token secret is not recoverable")
 
 // Storage selects how a token's secret is persisted.
 type Storage int
@@ -205,8 +202,8 @@ func NewService(store TokenStore, users userauth.UserGetter, opts Opts) (*Servic
 // Mint creates a token for the user and returns the full plaintext exactly
 // once. HashOnly stores only the SHA-256 hash of the secret; Recoverable
 // additionally stores the secret encrypted via the configured SecretCipher.
-// Errors: ErrInvalidName, ErrInvalidExpiry, ErrTooManyTokens, ErrNoCipher,
-// or store failures.
+// Errors: ErrInvalidName, ErrInvalidExpiry, ErrTooManyTokens,
+// cipher.ErrNoCipher, or store failures.
 func (s *Service) Mint(userID, name string, scopes []string, expiresAt *time.Time, storage Storage) (string, TokenRecord, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > maxNameLength {
@@ -216,7 +213,7 @@ func (s *Service) Mint(userID, name string, scopes []string, expiresAt *time.Tim
 		return "", TokenRecord{}, fmt.Errorf("%w: must be in the future", ErrInvalidExpiry)
 	}
 	if storage == Recoverable && s.cipher == nil {
-		return "", TokenRecord{}, ErrNoCipher
+		return "", TokenRecord{}, cipher.ErrNoCipher
 	}
 	if s.maxPerUser > 0 {
 		existing, err := s.store.ListByUser(userID)
@@ -343,8 +340,8 @@ func (s *Service) finishVerify(rec TokenRecord) (TokenInfo, bool, error) {
 // base36 and serve as virtual usernames that must survive case-mangling
 // clients). Unknown IDs, failed matches, expired tokens, and disabled owners
 // all return (zero, false, nil); hash-only tokens return ErrNotRecoverable; a
-// missing cipher returns ErrNoCipher; store and cipher I/O failures surface as
-// errors. On success the record's LastUsedAt is updated, throttled by
+// missing cipher returns cipher.ErrNoCipher; store and cipher I/O failures
+// surface as errors. On success the record's LastUsedAt is updated, throttled by
 // TouchInterval. The match callback should use crypto/subtle for constant-time
 // comparison; a non-constant-time comparison leaks a timing side-channel on
 // the derived challenge.
@@ -370,7 +367,7 @@ func (s *Service) VerifyMatch(tokenID string, match func(secret string) bool) (T
 		return TokenInfo{}, false, nil
 	}
 	if s.cipher == nil {
-		return TokenInfo{}, false, ErrNoCipher
+		return TokenInfo{}, false, cipher.ErrNoCipher
 	}
 	secret, err := s.cipher.Decrypt(rec.SecretEnc, rec.KeyID, rec.TokenID)
 	if err != nil {

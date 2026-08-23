@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-bumbu/userauth/service/cipher"
 	"github.com/go-bumbu/userauth/service/pat"
 )
 
@@ -87,8 +88,8 @@ func TestVerifyMatchNoCipher(t *testing.T) {
 	if err := store.Insert(rec); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
-	if _, _, err := svc.VerifyMatch("abcdef0123", func(string) bool { return true }); !errors.Is(err, pat.ErrNoCipher) {
-		t.Errorf("want ErrNoCipher, got %v", err)
+	if _, _, err := svc.VerifyMatch("abcdef0123", func(string) bool { return true }); !errors.Is(err, cipher.ErrNoCipher) {
+		t.Errorf("want cipher.ErrNoCipher, got %v", err)
 	}
 }
 

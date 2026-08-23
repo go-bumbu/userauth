@@ -40,8 +40,8 @@ func TestStore(t *testing.T) {
 
 	t.Run("get missing", func(t *testing.T) {
 		store := memory.New()
-		if _, err := store.Get(r, "nobody"); !errors.Is(err, memory.ErrRegistrationNotFound) {
-			t.Fatalf("want ErrRegistrationNotFound, got %v", err)
+		if _, err := store.Get(r, "nobody"); !errors.Is(err, register.ErrNoPendingRegistration) {
+			t.Fatalf("want ErrNoPendingRegistration, got %v", err)
 		}
 	})
 
@@ -51,12 +51,12 @@ func TestStore(t *testing.T) {
 		if err := store.Set(r, w, reg); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Get(r, "alice"); !errors.Is(err, memory.ErrRegistrationExpired) {
-			t.Fatalf("want ErrRegistrationExpired, got %v", err)
+		if _, err := store.Get(r, "alice"); !errors.Is(err, register.ErrNoPendingRegistration) {
+			t.Fatalf("want ErrNoPendingRegistration, got %v", err)
 		}
 		// a second Get finds nothing: the expired entry was deleted
-		if _, err := store.Get(r, "alice"); !errors.Is(err, memory.ErrRegistrationNotFound) {
-			t.Fatalf("want ErrRegistrationNotFound after expiry cleanup, got %v", err)
+		if _, err := store.Get(r, "alice"); !errors.Is(err, register.ErrNoPendingRegistration) {
+			t.Fatalf("want ErrNoPendingRegistration after expiry cleanup, got %v", err)
 		}
 	})
 
@@ -85,8 +85,8 @@ func TestStore(t *testing.T) {
 		if err := store.Clear(r, w, "alice"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Get(r, "alice"); !errors.Is(err, memory.ErrRegistrationNotFound) {
-			t.Fatalf("want ErrRegistrationNotFound after clear, got %v", err)
+		if _, err := store.Get(r, "alice"); !errors.Is(err, register.ErrNoPendingRegistration) {
+			t.Fatalf("want ErrNoPendingRegistration after clear, got %v", err)
 		}
 	})
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/go-bumbu/userauth/service/pat"
 	"github.com/go-bumbu/userauth/service/secondfactor"
 	"github.com/go-bumbu/userauth/service/totp"
+	"github.com/go-bumbu/userauth/service/verificationcode"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -91,10 +92,10 @@ func TestSetupCascadesEverySatellite(t *testing.T) {
 	if _, err := s.PATs.GetByTokenID("t1"); !errors.Is(err, pat.ErrTokenNotFound) {
 		t.Errorf("PAT survived: %v", err)
 	}
-	if ok, _ := s.EmailCodes.ConsumeCode(u.ID, "ch", 5); ok {
+	if out, _ := s.EmailCodes.ConsumeCode(u.ID, "ch", 5); out == verificationcode.Consumed {
 		t.Error("email code survived")
 	}
-	if ok, _ := s.SMSCodes.ConsumeCode(u.ID, "sh", 5); ok {
+	if out, _ := s.SMSCodes.ConsumeCode(u.ID, "sh", 5); out == verificationcode.Consumed {
 		t.Error("SMS code survived")
 	}
 	if on, _ := s.Flags.Enabled(u.ID, secondfactor.KindEmail); on {

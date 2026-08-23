@@ -38,8 +38,8 @@ func TestStore(t *testing.T) {
 
 	t.Run("get missing", func(t *testing.T) {
 		store := memory.New()
-		if _, err := store.Get(r, "nobody"); !errors.Is(err, memory.ErrAttemptNotFound) {
-			t.Fatalf("want ErrAttemptNotFound, got %v", err)
+		if _, err := store.Get(r, "nobody"); !errors.Is(err, login.ErrNoAttempt) {
+			t.Fatalf("want ErrNoAttempt, got %v", err)
 		}
 	})
 
@@ -49,12 +49,12 @@ func TestStore(t *testing.T) {
 		if err := store.Set(r, w, a); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Get(r, "alice"); !errors.Is(err, memory.ErrAttemptExpired) {
-			t.Fatalf("want ErrAttemptExpired, got %v", err)
+		if _, err := store.Get(r, "alice"); !errors.Is(err, login.ErrNoAttempt) {
+			t.Fatalf("want ErrNoAttempt, got %v", err)
 		}
 		// a second Get finds nothing: the expired entry was deleted
-		if _, err := store.Get(r, "alice"); !errors.Is(err, memory.ErrAttemptNotFound) {
-			t.Fatalf("want ErrAttemptNotFound after expiry cleanup, got %v", err)
+		if _, err := store.Get(r, "alice"); !errors.Is(err, login.ErrNoAttempt) {
+			t.Fatalf("want ErrNoAttempt after expiry cleanup, got %v", err)
 		}
 	})
 
@@ -67,8 +67,8 @@ func TestStore(t *testing.T) {
 		if err := store.Clear(r, w, "alice"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Get(r, "alice"); !errors.Is(err, memory.ErrAttemptNotFound) {
-			t.Fatalf("want ErrAttemptNotFound after clear, got %v", err)
+		if _, err := store.Get(r, "alice"); !errors.Is(err, login.ErrNoAttempt) {
+			t.Fatalf("want ErrNoAttempt after clear, got %v", err)
 		}
 	})
 }

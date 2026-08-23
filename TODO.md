@@ -56,8 +56,8 @@ Notes for editors:
 
 # Error handling & observability
 
-- [ ] Error types are too coarse
-  Only ErrUserNotFound and ErrUserDisabled exist. Missing: ErrInvalidCredentials, ErrTOTPRequired, ErrCodeExpired vs ErrCodeInvalid, ErrAccountLocked.
+- [x] Error vocabulary: bring the code to the errors.md policy
+  Done 2026-08-23 in one breaking pass (policy + what changed: docs/agents/errors.md). The six backend sentinel sets collapsed into login.ErrNoAttempt / register.ErrNoPendingRegistration, ErrNoCipher merged into service/cipher, messages normalized, store failures log at Error; verificationcode gained Consume (ErrCodeMismatch/ErrNoCode over a three-state CodeStore Outcome — the prerequisite for the email-change engine and password reset), throttle.Allow returns retry-after. The old "add ErrInvalidCredentials/ErrTOTPRequired/ErrAccountLocked" scope was rejected — see the policy's Rejected section.
 - [ ] No audit trail or event hooks
   No mechanism to log "user X logged in", "2FA failed", "recovery code consumed". An EventListener/callback interface would let consumers plug in logging/alerting without modifying the library.
 

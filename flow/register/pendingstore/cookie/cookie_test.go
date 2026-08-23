@@ -65,8 +65,8 @@ func TestStore(t *testing.T) {
 	t.Run("get missing", func(t *testing.T) {
 		store := newTestStore(t)
 		r := httptest.NewRequest(http.MethodPost, "/", nil)
-		if _, err := store.Get(r, "nobody"); !errors.Is(err, cookie.ErrRegistrationNotFound) {
-			t.Fatalf("want ErrRegistrationNotFound, got %v", err)
+		if _, err := store.Get(r, "nobody"); !errors.Is(err, register.ErrNoPendingRegistration) {
+			t.Fatalf("want ErrNoPendingRegistration, got %v", err)
 		}
 	})
 
@@ -81,8 +81,8 @@ func TestStore(t *testing.T) {
 		})
 
 		r2 := applyCookies(w, httptest.NewRequest(http.MethodPost, "/", nil))
-		if _, err := store.Get(r2, "bob"); !errors.Is(err, cookie.ErrLoginIDMismatch) {
-			t.Fatalf("want ErrLoginIDMismatch, got %v", err)
+		if _, err := store.Get(r2, "bob"); !errors.Is(err, register.ErrNoPendingRegistration) {
+			t.Fatalf("want ErrNoPendingRegistration, got %v", err)
 		}
 	})
 
@@ -97,8 +97,8 @@ func TestStore(t *testing.T) {
 		})
 
 		r2 := applyCookies(w, httptest.NewRequest(http.MethodPost, "/", nil))
-		if _, err := store.Get(r2, "alice"); !errors.Is(err, cookie.ErrRegistrationExpired) {
-			t.Fatalf("want ErrRegistrationExpired, got %v", err)
+		if _, err := store.Get(r2, "alice"); !errors.Is(err, register.ErrNoPendingRegistration) {
+			t.Fatalf("want ErrNoPendingRegistration, got %v", err)
 		}
 	})
 
@@ -117,8 +117,8 @@ func TestStore(t *testing.T) {
 			c.Value = "x" + c.Value[1:] // flip one character
 			r2.AddCookie(c)
 		}
-		if _, err := store.Get(r2, "alice"); !errors.Is(err, cookie.ErrRegistrationNotFound) {
-			t.Fatalf("want ErrRegistrationNotFound for tampered cookie, got %v", err)
+		if _, err := store.Get(r2, "alice"); !errors.Is(err, register.ErrNoPendingRegistration) {
+			t.Fatalf("want ErrNoPendingRegistration for tampered cookie, got %v", err)
 		}
 	})
 
@@ -134,8 +134,8 @@ func TestStore(t *testing.T) {
 		})
 
 		r2 := applyCookies(w, httptest.NewRequest(http.MethodPost, "/", nil))
-		if _, err := other.Get(r2, "alice"); !errors.Is(err, cookie.ErrRegistrationNotFound) {
-			t.Fatalf("want ErrRegistrationNotFound with different keys, got %v", err)
+		if _, err := other.Get(r2, "alice"); !errors.Is(err, register.ErrNoPendingRegistration) {
+			t.Fatalf("want ErrNoPendingRegistration with different keys, got %v", err)
 		}
 	})
 
@@ -155,8 +155,8 @@ func TestStore(t *testing.T) {
 
 		// A request with the deletion cookie should not find the registration.
 		r2 := applyCookies(w2, httptest.NewRequest(http.MethodPost, "/", nil))
-		if _, err := store.Get(r2, "carol"); !errors.Is(err, cookie.ErrRegistrationNotFound) {
-			t.Fatalf("want ErrRegistrationNotFound after clear, got %v", err)
+		if _, err := store.Get(r2, "carol"); !errors.Is(err, register.ErrNoPendingRegistration) {
+			t.Fatalf("want ErrNoPendingRegistration after clear, got %v", err)
 		}
 	})
 

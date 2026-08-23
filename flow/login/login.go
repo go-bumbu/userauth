@@ -47,11 +47,22 @@ type Attempt struct {
 
 // AttemptStore persists login attempts between factor submissions.
 // Implementations key by Attempt.UserID.
+//
+// Get returns ErrNoAttempt (wrapped, with detail) when it holds nothing
+// usable for the user; any other error is treated as a store failure.
 type AttemptStore interface {
 	Set(r *http.Request, w http.ResponseWriter, a Attempt) error
 	Get(r *http.Request, userID string) (Attempt, error)
 	Clear(r *http.Request, w http.ResponseWriter, userID string) error
 }
+
+// ErrNoAttempt reports that an AttemptStore holds no usable attempt for the
+// user: none exists, it expired, or it was stored for someone else. One
+// answer on purpose — the engine starts a fresh attempt in every case, and a
+// finer distinction would have no consumer. Implementations return it
+// wrapped with the detail for logs, e.g.
+// fmt.Errorf("%w: expired", login.ErrNoAttempt).
+var ErrNoAttempt = errors.New("login: no usable attempt")
 
 // UserLogin creates a session for an authenticated user.
 // authhandler/cookieauth.Manager satisfies this implicitly.
@@ -129,7 +140,8 @@ func (f *Flow) check() error {
 // loadAttempt returns the current attempt for the user, or a fresh one when
 // none exists (including when no store is configured) or the stored one has
 // expired. Store errors are treated as "no attempt": the safe consequence is
-// that the user re-verifies factors.
+// that the user re-verifies factors. An expected miss (ErrNoAttempt) is
+// logged at debug; anything else is a broken store and logged at error.
 func (f *Flow) loadAttempt(r *http.Request, userID string) Attempt {
 	if f.Attempts == nil {
 		return Attempt{UserID: userID, ExpiresAt: time.Now().Add(f.expiry())}
@@ -138,8 +150,10 @@ func (f *Flow) loadAttempt(r *http.Request, userID string) Attempt {
 	if err == nil && time.Now().Before(att.ExpiresAt) {
 		return att
 	}
-	if err != nil {
+	if errors.Is(err, ErrNoAttempt) {
 		f.logger().Debug("login: no usable attempt, starting fresh", "userID", userID, "reason", err)
+	} else if err != nil {
+		f.logger().Error("login: attempt store failed, starting fresh", "userID", userID, "error", err)
 	}
 	return Attempt{UserID: userID, ExpiresAt: time.Now().Add(f.expiry())}
 }

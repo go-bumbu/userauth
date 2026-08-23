@@ -26,7 +26,7 @@ const DefaultCodeLength = 12
 const codeCharset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 // ErrInviteNotFound is returned by Store.Get when no invite has the code.
-var ErrInviteNotFound = errors.New("invite not found")
+var ErrInviteNotFound = errors.New("invite: not found")
 
 // Invite is one invite code with its usage constraints.
 type Invite struct {

@@ -6,7 +6,6 @@ package cookie
 
 import (
 	"encoding/gob"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -18,10 +17,6 @@ import (
 func init() {
 	gob.Register(cookieData{})
 }
-
-var ErrAttemptNotFound = errors.New("no login attempt cookie found")
-var ErrAttemptExpired = errors.New("login attempt expired")
-var ErrUserIDMismatch = errors.New("login attempt userID mismatch")
 
 const defaultCookieName = "_login_attempt"
 
@@ -83,17 +78,17 @@ func (s *Store) Set(_ *http.Request, w http.ResponseWriter, a login.Attempt) err
 func (s *Store) Get(r *http.Request, userID string) (login.Attempt, error) {
 	c, err := r.Cookie(s.cookieName)
 	if err != nil {
-		return login.Attempt{}, ErrAttemptNotFound
+		return login.Attempt{}, fmt.Errorf("%w: no cookie", login.ErrNoAttempt)
 	}
 	var data cookieData
 	if err := s.codec.Decode(s.cookieName, c.Value, &data); err != nil {
-		return login.Attempt{}, ErrAttemptNotFound
+		return login.Attempt{}, fmt.Errorf("%w: undecodable cookie", login.ErrNoAttempt)
 	}
 	if data.UserID != userID {
-		return login.Attempt{}, ErrUserIDMismatch
+		return login.Attempt{}, fmt.Errorf("%w: stored for a different user", login.ErrNoAttempt)
 	}
 	if time.Now().After(data.ExpiresAt) {
-		return login.Attempt{}, ErrAttemptExpired
+		return login.Attempt{}, fmt.Errorf("%w: expired", login.ErrNoAttempt)
 	}
 	return login.Attempt{
 		UserID:              data.UserID,

@@ -63,8 +63,8 @@ func TestStore(t *testing.T) {
 	t.Run("get missing", func(t *testing.T) {
 		store := newTestStore(t)
 		r := httptest.NewRequest(http.MethodPost, "/", nil)
-		if _, err := store.Get(r, "nobody"); !errors.Is(err, cookie.ErrAttemptNotFound) {
-			t.Fatalf("want ErrAttemptNotFound, got %v", err)
+		if _, err := store.Get(r, "nobody"); !errors.Is(err, login.ErrNoAttempt) {
+			t.Fatalf("want ErrNoAttempt, got %v", err)
 		}
 	})
 
@@ -79,8 +79,8 @@ func TestStore(t *testing.T) {
 		})
 
 		r2 := applyCookies(w, httptest.NewRequest(http.MethodPost, "/", nil))
-		if _, err := store.Get(r2, "bob"); !errors.Is(err, cookie.ErrUserIDMismatch) {
-			t.Fatalf("want ErrUserIDMismatch, got %v", err)
+		if _, err := store.Get(r2, "bob"); !errors.Is(err, login.ErrNoAttempt) {
+			t.Fatalf("want ErrNoAttempt, got %v", err)
 		}
 	})
 
@@ -95,8 +95,8 @@ func TestStore(t *testing.T) {
 		})
 
 		r2 := applyCookies(w, httptest.NewRequest(http.MethodPost, "/", nil))
-		if _, err := store.Get(r2, "alice"); !errors.Is(err, cookie.ErrAttemptExpired) {
-			t.Fatalf("want ErrAttemptExpired, got %v", err)
+		if _, err := store.Get(r2, "alice"); !errors.Is(err, login.ErrNoAttempt) {
+			t.Fatalf("want ErrNoAttempt, got %v", err)
 		}
 	})
 
@@ -116,8 +116,8 @@ func TestStore(t *testing.T) {
 
 		// A request with the deletion cookie should not find the attempt.
 		r2 := applyCookies(w2, httptest.NewRequest(http.MethodPost, "/", nil))
-		if _, err := store.Get(r2, "carol"); !errors.Is(err, cookie.ErrAttemptNotFound) {
-			t.Fatalf("want ErrAttemptNotFound after clear, got %v", err)
+		if _, err := store.Get(r2, "carol"); !errors.Is(err, login.ErrNoAttempt) {
+			t.Fatalf("want ErrNoAttempt after clear, got %v", err)
 		}
 	})
 

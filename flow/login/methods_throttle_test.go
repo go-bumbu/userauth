@@ -76,7 +76,7 @@ func TestTOTPMethod_Throttled(t *testing.T) {
 				t.Fatalf("not-enrolled verify must fail without error: ok=%v err=%v", ok, err)
 			}
 		}
-		if ok, _ := th.Allow("bob", login.MethodTOTP); !ok {
+		if ok, _, _ := th.Allow("bob", login.MethodTOTP); !ok {
 			t.Fatal("not-enrolled submissions must not consume the failure budget")
 		}
 	})

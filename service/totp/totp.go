@@ -43,9 +43,6 @@ type Store interface {
 // treat it as "not set up yet".
 var ErrNotEnrolled = errors.New("totp: user is not enrolled")
 
-// ErrNoCipher is returned when a stored secret carries a KeyID but the service
-// has no Cipher configured to decrypt it (a misconfigured key, not bad input).
-var ErrNoCipher = errors.New("totp: stored secret is encrypted but no cipher is configured")
 
 // Defaults for the code parameters. Digits and Period are fixed at the values
 // every authenticator app assumes; only the clock skew is configurable.
@@ -133,7 +130,9 @@ func (s *Service) decrypt(rec Record) (string, error) {
 	}
 	if s.cipher == nil {
 		if rec.KeyID != "" {
-			return "", ErrNoCipher
+			// a stored secret carries a key id but the service has no cipher
+			// to decrypt it — a misconfigured key, not bad input
+			return "", fmt.Errorf("totp: stored secret is encrypted: %w", cipher.ErrNoCipher)
 		}
 		return rec.Secret, nil
 	}

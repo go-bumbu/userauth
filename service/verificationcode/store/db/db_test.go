@@ -63,14 +63,14 @@ func TestChannelsAreIndependent(t *testing.T) {
 		t.Fatalf("StoreCode sms: %v", err)
 	}
 
-	if ok, err := email.ConsumeCode("u1", "smshash", 5); err != nil || ok {
-		t.Fatalf("email store accepted the SMS hash = (%v, %v), want (false, nil)", ok, err)
+	if out, err := email.ConsumeCode("u1", "smshash", 5); err != nil || out == verificationcode.Consumed {
+		t.Fatalf("email store accepted the SMS hash = (%v, %v), want a failure", out, err)
 	}
-	if ok, err := email.ConsumeCode("u1", "emailhash", 5); err != nil || !ok {
-		t.Fatalf("email code = (%v, %v), want (true, nil)", ok, err)
+	if out, err := email.ConsumeCode("u1", "emailhash", 5); err != nil || out != verificationcode.Consumed {
+		t.Fatalf("email code = (%v, %v), want (Consumed, nil)", out, err)
 	}
-	if ok, err := sms.ConsumeCode("u1", "smshash", 5); err != nil || !ok {
-		t.Fatalf("sms code survived the email consume = (%v, %v), want (true, nil)", ok, err)
+	if out, err := sms.ConsumeCode("u1", "smshash", 5); err != nil || out != verificationcode.Consumed {
+		t.Fatalf("sms code survived the email consume = (%v, %v), want (Consumed, nil)", out, err)
 	}
 }
 
@@ -99,13 +99,13 @@ func TestPurgeUserClearsEveryChannel(t *testing.T) {
 		t.Fatalf("PurgeUser: %v", err)
 	}
 
-	if ok, _ := email.ConsumeCode("u1", "h1", 5); ok {
+	if out, _ := email.ConsumeCode("u1", "h1", 5); out == verificationcode.Consumed {
 		t.Error("email code survived PurgeUser")
 	}
-	if ok, _ := sms.ConsumeCode("u1", "h2", 5); ok {
+	if out, _ := sms.ConsumeCode("u1", "h2", 5); out == verificationcode.Consumed {
 		t.Error("SMS code survived PurgeUser: one purger must cover every channel")
 	}
-	if ok, _ := sms.ConsumeCode("u2", "h3", 5); !ok {
+	if out, _ := sms.ConsumeCode("u2", "h3", 5); out != verificationcode.Consumed {
 		t.Error("purging u1 removed u2's code")
 	}
 }

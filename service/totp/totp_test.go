@@ -292,8 +292,8 @@ func TestNoCipherForEncryptedSecret(t *testing.T) {
 	if err := store.Set("user1", totp.Record{Secret: "ciphertext", KeyID: "k1", Enabled: true}); err != nil {
 		t.Fatalf("store.Set: %v", err)
 	}
-	if _, err := svc.Verify("user1", "123456"); !errors.Is(err, totp.ErrNoCipher) {
-		t.Errorf("Verify = %v, want totp.ErrNoCipher", err)
+	if _, err := svc.Verify("user1", "123456"); !errors.Is(err, cipher.ErrNoCipher) {
+		t.Errorf("Verify = %v, want cipher.ErrNoCipher", err)
 	}
 }
 
