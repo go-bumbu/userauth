@@ -49,7 +49,20 @@ type Cfg struct {
 	MinWriteSpace time.Duration
 	// CookieName is the session cookie name. Defaults to DefaultCookieName.
 	CookieName string
-	Logger     *slog.Logger
+
+	// SameSite sets the SameSite attribute of the session-identifier cookie.
+	// The zero value defaults to http.SameSiteLaxMode.
+	//
+	// It belongs to the registry flavour, which builds that cookie itself; in
+	// the stateless flavour the cookie is the Store's, so set it on the Store's
+	// own Options and leave this unset.
+	//
+	// Set http.SameSiteNoneMode only for a deliberate cross-site deployment: it
+	// makes the cookie travel on cross-site POSTs, and this library ships no
+	// CSRF protection, so that protection becomes yours to add.
+	SameSite http.SameSite
+
+	Logger *slog.Logger
 }
 
 // Manager manages session storage and validation. It implements chain.AuthHandler.
@@ -62,6 +75,7 @@ type Manager struct {
 	minWriteSpace time.Duration
 	maxSessionDur time.Duration
 	cookieName    string
+	sameSite      http.SameSite
 	logger        *slog.Logger
 }
 
@@ -90,6 +104,9 @@ func New(cfg Cfg) (*Manager, error) {
 	} else if len(cfg.HashKey) > 0 || len(cfg.BlockKey) > 0 {
 		return nil, fmt.Errorf("cookieauth: HashKey and BlockKey belong to the Registry flavour; " +
 			"the Store flavour's keys are the Store's own")
+	} else if cfg.SameSite != 0 {
+		return nil, fmt.Errorf("cookieauth: SameSite belongs to the Registry flavour; " +
+			"the Store flavour's cookie is the Store's, so set store.Options.SameSite instead")
 	}
 	if cfg.SessionDur == 0 {
 		cfg.SessionDur = time.Hour
@@ -113,6 +130,7 @@ func New(cfg Cfg) (*Manager, error) {
 		minWriteSpace: cfg.MinWriteSpace,
 		maxSessionDur: cfg.MaxSessionDur,
 		cookieName:    cfg.CookieName,
+		sameSite:      resolveSameSite(cfg.SameSite),
 		store:         cfg.Store,
 		registry:      cfg.Registry,
 		logger:        cfg.Logger.With("auth-handler", SessionMngrName),
@@ -147,7 +165,7 @@ func checkRegistryCfg(cfg Cfg) error {
 	if l := len(cfg.BlockKey); l != 0 && l != 16 && l != 24 && l != 32 {
 		return fmt.Errorf("cookieauth: BlockKey length should be 16, 24 or 32 bytes, got %d", l)
 	}
-	return nil
+	return checkSameSite(cfg.SameSite)
 }
 
 // Name implements chain.AuthHandler.

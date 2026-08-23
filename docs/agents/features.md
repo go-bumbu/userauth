@@ -8,6 +8,7 @@ check here and in TODO.md — several gaps are known and have a chosen direction
 | Feature | Status | Where |
 |---|---|---|
 | Cookie/session auth | Implemented | `cookieauth.Manager` — two flavours: stateless (entire session in cookie, unchanged) and registry (server-side records, enumerable, revocable); see architecture.md |
+| Cookie attribute policy | Implemented | `auth/cookieauth/cookieattrs.go` — one source of truth for `Path`/`HttpOnly`/`Secure`/`SameSite` across `NewCookieStore`, `NewFsStore` and the registry flavour's own cookie. `SameSite=Lax` by default; `Cfg.SameSite` overrides it in the registry flavour (stateless: use `Store.Options`) |
 | Session listing/revocation | Implemented | `service/session` — list, revoke, revoke-all, revoke-all-except, purge-user, purge-expired; registry flavour only |
 | Session metadata | Not implemented | Deferred to v2 — IP, user-agent, device name. `UserData.DeviceID` is the unfilled hook |
 | HTTP Basic Auth | Implemented | `basicauth` — optional enforce mode (`WWW-Authenticate`), no sessions, per-request verify |
@@ -85,7 +86,9 @@ policy: it reports which of totp/email/sms a user has enabled. Compose a
 
 ## Not implemented (catalogued in TODO.md)
 
-CSRF helpers, session metadata (v2 in the session spec), session HTTP handlers
+CSRF helpers (`SameSite=Lax` is the only mitigation the library provides — see
+the cookie attribute policy in architecture.md), session metadata (v2 in the
+session spec), session HTTP handlers
 (v3, placement unresolved), email-based password reset, audit/event hooks,
 JWT/OAuth2/OIDC. Rate limiting is covered by `service/throttle` for
 per-credential backoff; per-IP/volumetric limiting stays the caller's job.
