@@ -96,22 +96,30 @@ func (t *Backoff) delay(failures int) time.Duration {
 	return d
 }
 
-// Allow reports whether the key may attempt the method now. Callers should
-// render a denial exactly like a credential failure. A non-nil error is a
-// store failure (the backoff fails closed).
-func (t *Backoff) Allow(key, method string) (bool, error) {
+// Allow reports whether the key may attempt the method now. When denied,
+// retryAfter is how long until the attempt would be allowed; it is zero when
+// allowed. Login-path callers must render a denial exactly like a credential
+// failure and discard retryAfter — disclosing it confirms the account is
+// being throttled. Authenticated self-service transports may surface it
+// (e.g. a Retry-After header). A non-nil error is a store failure (the
+// backoff fails closed).
+func (t *Backoff) Allow(key, method string) (ok bool, retryAfter time.Duration, err error) {
 	if t.Store == nil {
-		return false, errors.New("throttle: backoff requires a Store")
+		return false, 0, errors.New("throttle: backoff requires a Store")
 	}
 	count, last, err := t.Store.Failures(key, method)
 	if err != nil {
-		return false, err
+		return false, 0, err
 	}
 	d := t.delay(count)
 	if d == 0 {
-		return true, nil
+		return true, 0, nil
 	}
-	return time.Now().After(last.Add(d)), nil
+	wait := time.Until(last.Add(d))
+	if wait <= 0 {
+		return true, 0, nil
+	}
+	return false, wait, nil
 }
 
 // Fail records a failure.

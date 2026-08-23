@@ -57,11 +57,23 @@ type Registration struct {
 
 // PendingStore persists registrations between check submissions.
 // Implementations key by Registration.LoginID.
+//
+// Get returns ErrNoPendingRegistration (wrapped, with detail) when it holds
+// nothing usable for the login ID; any other error is treated as a store
+// failure.
 type PendingStore interface {
 	Set(r *http.Request, w http.ResponseWriter, reg Registration) error
 	Get(r *http.Request, loginID string) (Registration, error)
 	Clear(r *http.Request, w http.ResponseWriter, loginID string) error
 }
+
+// ErrNoPendingRegistration reports that a PendingStore holds no usable
+// pending registration for the login ID: none exists, it expired, or it was
+// stored for someone else. One answer on purpose — the flow rejects the
+// submission uniformly in every case, and a finer distinction would have no
+// consumer. Implementations return it wrapped with the detail for logs, e.g.
+// fmt.Errorf("%w: expired", register.ErrNoPendingRegistration).
+var ErrNoPendingRegistration = errors.New("register: no usable pending registration")
 
 // NewUser is the completed registration handed to the UserCreator.
 type NewUser struct {
@@ -392,8 +404,10 @@ func (f *Flow) VerifyCheck(r *http.Request, w http.ResponseWriter, loginID, chec
 	loginID = strings.TrimSpace(loginID)
 	reg, err := f.Pending.Get(r, loginID)
 	if err != nil || time.Now().After(reg.ExpiresAt) {
-		if err != nil {
+		if errors.Is(err, ErrNoPendingRegistration) {
 			f.logger().Debug("register: no usable pending registration", "loginID", loginID, "reason", err)
+		} else if err != nil {
+			f.logger().Error("register: pending store failed", "loginID", loginID, "error", err)
 		}
 		return Result{}, nil
 	}
@@ -449,6 +463,9 @@ func (f *Flow) Initiate(r *http.Request, loginID, checkID string) error {
 
 	reg, err := f.Pending.Get(r, strings.TrimSpace(loginID))
 	if err != nil || time.Now().After(reg.ExpiresAt) || contains(reg.Satisfied, checkID) {
+		if err != nil && !errors.Is(err, ErrNoPendingRegistration) {
+			f.logger().Error("register: pending store failed", "loginID", loginID, "error", err)
+		}
 		return nil
 	}
 	if err := init.Initiate(r.Context(), reg); err != nil {

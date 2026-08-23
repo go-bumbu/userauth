@@ -76,15 +76,16 @@ func (s *Store) StoreCode(userID, hash string, expiresAt time.Time) error {
 	})
 }
 
-// ConsumeCode checks for a non-expired matching hash and deletes it on success
-// (one-time use), returning false when the code is absent, expired or wrong.
-// Each mismatch costs one attempt; reaching maxAttempts deletes the code.
+// ConsumeCode checks for a non-expired matching hash and deletes it on a
+// match (one-time use). Absent and expired codes report NoCode; a wrong hash
+// costs one attempt and reports Mismatch, or NoCode when the guess exhausts
+// maxAttempts and destroys the code.
 //
-// The whole decision runs in one transaction, and the success path deletes
+// The whole decision runs in one transaction, and the match path deletes
 // conditionally on the hash and counts affected rows — so two concurrent
-// submissions of the same correct code cannot both be told "yes".
-func (s *Store) ConsumeCode(userID, hash string, maxAttempts int) (bool, error) {
-	var consumed bool
+// submissions of the same correct code cannot both be told Consumed.
+func (s *Store) ConsumeCode(userID, hash string, maxAttempts int) (verificationcode.Outcome, error) {
+	out := verificationcode.NoCode
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var m codeModel
 		err := tx.Where("channel = ? AND user_id = ?", s.channel, userID).First(&m).Error
@@ -106,6 +107,7 @@ func (s *Store) ConsumeCode(userID, hash string, maxAttempts int) (bool, error) 
 			if m.Attempts >= maxAttempts {
 				return tx.Where("id = ?", m.ID).Delete(&codeModel{}).Error
 			}
+			out = verificationcode.Mismatch
 			return tx.Model(&codeModel{}).Where("id = ?", m.ID).
 				Update("attempts", m.Attempts).Error
 		}
@@ -114,13 +116,15 @@ func (s *Store) ConsumeCode(userID, hash string, maxAttempts int) (bool, error) 
 		if res.Error != nil {
 			return res.Error
 		}
-		consumed = res.RowsAffected == 1
+		if res.RowsAffected == 1 {
+			out = verificationcode.Consumed
+		}
 		return nil
 	})
 	if err != nil {
-		return false, err
+		return verificationcode.NoCode, err
 	}
-	return consumed, nil
+	return out, nil
 }
 
 // PurgeUser deletes the user's outstanding codes on every channel — not only

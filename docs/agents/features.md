@@ -71,7 +71,7 @@ policy: it reports which of totp/email/sms a user has enabled. Compose a
 
 | Feature | Status | Notes |
 |---|---|---|
-| `VerificationCodeService` | Implemented | policy owner: generate, SHA-256 hash, expiry, defaults (6 digits / 10 min) |
+| `VerificationCodeService` | Implemented | policy owner: generate, SHA-256 hash, expiry, defaults (6 digits / 10 min); `Verify` (login-facing collapsed bool) + `Consume` (self-service: `ErrCodeMismatch`/`ErrNoCode`, see [errors.md](errors.md)) |
 | `CodeStore` backends | Implemented | `service/verificationcode/store/memory` and `service/verificationcode/store/db` (one instance per channel over the `user_verification_codes` table, with the `attempts` column the `CodeStore` contract needs) |
 | SMTP delivery | Implemented | `service/verificationcode/deliver/smtp` — HTML template (embedded default or custom path), `@/path` password-from-file |
 | File delivery | Implemented | `service/verificationcode/deliver/file` — one `<timestamp>-<to>.txt` per code; dev/testing |

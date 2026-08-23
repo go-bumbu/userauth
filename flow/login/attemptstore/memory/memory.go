@@ -2,16 +2,13 @@
 package memory
 
 import (
-	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/go-bumbu/userauth/flow/login"
 )
-
-var ErrAttemptNotFound = errors.New("no login attempt found")
-var ErrAttemptExpired = errors.New("login attempt expired")
 
 // Store is an in-memory login attempt store. Safe for concurrent use.
 // Suitable for development and testing, or for single-instance deployments.
@@ -38,11 +35,11 @@ func (m *Store) Get(_ *http.Request, userID string) (login.Attempt, error) {
 	defer m.mu.Unlock()
 	a, ok := m.store[userID]
 	if !ok {
-		return login.Attempt{}, ErrAttemptNotFound
+		return login.Attempt{}, login.ErrNoAttempt
 	}
 	if time.Now().After(a.ExpiresAt) {
 		delete(m.store, userID)
-		return login.Attempt{}, ErrAttemptExpired
+		return login.Attempt{}, fmt.Errorf("%w: expired", login.ErrNoAttempt)
 	}
 	return a, nil
 }

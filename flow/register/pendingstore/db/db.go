@@ -28,9 +28,6 @@ type registrationModel struct {
 
 func (registrationModel) TableName() string { return "pending_registrations" }
 
-var ErrRegistrationNotFound = errors.New("no pending registration found")
-var ErrRegistrationExpired = errors.New("pending registration expired")
-
 // Store is a GORM-backed pending registration store.
 type Store struct {
 	db *gorm.DB
@@ -74,13 +71,13 @@ func (s *Store) Get(_ *http.Request, loginID string) (register.Registration, err
 	err := s.db.Where("login_id = ?", loginID).First(&m).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return register.Registration{}, ErrRegistrationNotFound
+			return register.Registration{}, register.ErrNoPendingRegistration
 		}
 		return register.Registration{}, err
 	}
 	if time.Now().After(m.ExpiresAt) {
 		_ = s.db.Delete(&m).Error
-		return register.Registration{}, ErrRegistrationExpired
+		return register.Registration{}, fmt.Errorf("%w: expired", register.ErrNoPendingRegistration)
 	}
 	var satisfied []string
 	if m.Satisfied != "" {

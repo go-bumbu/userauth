@@ -2,16 +2,13 @@
 package memory
 
 import (
-	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/go-bumbu/userauth/flow/register"
 )
-
-var ErrRegistrationNotFound = errors.New("no pending registration found")
-var ErrRegistrationExpired = errors.New("pending registration expired")
 
 // Store is an in-memory pending registration store. Safe for concurrent use.
 // Suitable for development and testing, or for single-instance deployments.
@@ -38,11 +35,11 @@ func (m *Store) Get(_ *http.Request, loginID string) (register.Registration, err
 	defer m.mu.Unlock()
 	reg, ok := m.store[loginID]
 	if !ok {
-		return register.Registration{}, ErrRegistrationNotFound
+		return register.Registration{}, register.ErrNoPendingRegistration
 	}
 	if time.Now().After(reg.ExpiresAt) {
 		delete(m.store, loginID)
-		return register.Registration{}, ErrRegistrationExpired
+		return register.Registration{}, fmt.Errorf("%w: expired", register.ErrNoPendingRegistration)
 	}
 	return reg, nil
 }

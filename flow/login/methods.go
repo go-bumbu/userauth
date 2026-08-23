@@ -165,7 +165,9 @@ func throttled(t *Throttle, userID, method string, verify func() (bool, error)) 
 	if t == nil {
 		return verify()
 	}
-	allowed, err := t.Allow(userID, method)
+	// the retry-after is deliberately dropped: a delayed attempt must look
+	// exactly like a wrong credential
+	allowed, _, err := t.Allow(userID, method)
 	if err != nil {
 		return false, err
 	}

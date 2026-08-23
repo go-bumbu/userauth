@@ -12,8 +12,8 @@ file or the code, the code wins (naming in particular has moved on; see below).
 Related agent docs: [packages.md](packages.md) (one-line map of every
 package), [loginflow.md](loginflow.md) (the login engine internals),
 [register.md](register.md) (the registration engine and invites),
-[features.md](features.md) (feature status), [testing.md](testing.md),
-[releasing.md](releasing.md).
+[features.md](features.md) (feature status), [errors.md](errors.md) (the
+error-handling policy), [testing.md](testing.md), [releasing.md](releasing.md).
 
 ## Package model (restructured 2026-08-03)
 
@@ -206,14 +206,21 @@ root package in the 2026-08-03 restructure): `Service`, `CodeStore`,
   short, so the cap is what makes them non-brute-forceable.
 - **`CodeStore` implementations are pure persistence with zero crypto
   knowledge**: `StoreCode(userID, hash, expiresAt)` +
-  `ConsumeCode(userID, hash, maxAttempts)` — consume is atomic (one-time
-  use); stores count wrong guesses and delete the code at maxAttempts, but
-  never decide the limit (the service does).
+  `ConsumeCode(userID, hash, maxAttempts) (Outcome, error)` — consume is
+  atomic (one-time use) and reports a three-state `Outcome`
+  (`Consumed`/`Mismatch`/`NoCode`; the zero value is `NoCode` so an erroring
+  store can never read as consumed). Stores count wrong guesses and delete
+  the code at maxAttempts, but never decide the limit (the service does).
   `service/verificationcode/store/memory` is the in-repo implementation; one instance backs
   one channel (email or SMS).
 - **`CodeVerifier`** (`Verify(userID, code)`) is the channel-neutral login-side
-  interface; the service implements it. It replaced the identical
+  interface; the service implements it, collapsing every failure to one
+  `false` (enumeration safety). It replaced the identical
   `EmailCodeVerifier`/`SMSCodeVerifier` pair.
+- **`Consume(userID, code)` is the self-service flavour** (added 2026-08-23,
+  see [errors.md](errors.md)): nil = consumed, `ErrCodeMismatch` = wrong code
+  retry, `ErrNoCode` = request a new one. For flows whose caller is already
+  authenticated (email change, password reset); never on a login path.
 - **Phase 2 landed 2026-08-18**: `service/verificationcode/store/db` is the GORM
   `CodeStore`, one instance per channel over the `user_verification_codes` table, with
   the `attempts` column the contract needs. `userdb`'s own
@@ -529,8 +536,9 @@ The 2026-08-23 cookie-attribute change closed the `SameSite=None` item. The
 2026-08-18 modular-store split closed the schema-coupling item,
 `service/user` + `service/password` the same day closed the store-owns-policy,
 password-policy and cost-migration items, and `service/session` closed session
-listing and revocation. Still open: `AttemptStore` leaking HTTP concerns, coarse
-error types elsewhere, audit hooks, session metadata (IP / user-agent / device,
+listing and revocation. The error-vocabulary consolidation landed the same day (policy and
+what changed in [errors.md](errors.md)). Still open: `AttemptStore` leaking
+HTTP concerns, audit hooks, session metadata (IP / user-agent / device,
 v2 in the session spec), session HTTP handlers (v3, placement unresolved),
 session admin cross-user surface (v3), and the email-change *engine*
 (`flow/emailchange` ships only its store).

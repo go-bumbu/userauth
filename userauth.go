@@ -25,10 +25,10 @@ type UserGetter interface {
 }
 
 // ErrUserNotFound is thrown when a user is not found
-var ErrUserNotFound = errors.New("user not found")
+var ErrUserNotFound = errors.New("userauth: user not found")
 
 // ErrUserDisabled is thrown when a user is not enabled
-var ErrUserDisabled = errors.New("user is not enabled")
+var ErrUserDisabled = errors.New("userauth: user is not enabled")
 
 // Session is a server-side session record as consumers see it, returned by a
 // session registry and by auth/cookieauth. The ID is safe to render and to log:

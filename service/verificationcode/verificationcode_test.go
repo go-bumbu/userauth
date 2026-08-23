@@ -1,6 +1,7 @@
 package verificationcode_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -28,11 +29,11 @@ func (f *fakeCodeStore) StoreCode(userID, hash string, expiresAt time.Time) erro
 	return nil
 }
 
-func (f *fakeCodeStore) ConsumeCode(userID, hash string, maxAttempts int) (bool, error) {
+func (f *fakeCodeStore) ConsumeCode(userID, hash string, maxAttempts int) (verificationcode.Outcome, error) {
 	f.maxAttempts = maxAttempts
 	stored, ok := f.hash[userID]
 	if !ok || time.Now().After(f.expires[userID]) {
-		return false, nil
+		return verificationcode.NoCode, nil
 	}
 	if stored != hash {
 		f.attempts[userID]++
@@ -40,13 +41,14 @@ func (f *fakeCodeStore) ConsumeCode(userID, hash string, maxAttempts int) (bool,
 			delete(f.hash, userID)
 			delete(f.expires, userID)
 			delete(f.attempts, userID)
+			return verificationcode.NoCode, nil
 		}
-		return false, nil
+		return verificationcode.Mismatch, nil
 	}
 	delete(f.hash, userID)
 	delete(f.expires, userID)
 	delete(f.attempts, userID)
-	return true, nil
+	return verificationcode.Consumed, nil
 }
 
 func TestVerificationCodeService_GenerateThenVerify(t *testing.T) {
@@ -122,6 +124,41 @@ func TestVerificationCodeService_MaxAttemptsPassedToStore(t *testing.T) {
 	_, _ = svc.Verify("u", "999999")
 	if ok, _ := svc.Verify("u", code); ok {
 		t.Fatal("correct code should be invalid after attempts are exhausted")
+	}
+}
+
+func TestVerificationCodeService_ConsumeDistinguishesMismatchFromGone(t *testing.T) {
+	store := newFakeCodeStore()
+	svc := verificationcode.NewService(store, verificationcode.Opts{MaxAttempts: 2})
+	code, _, _ := svc.Generate("u")
+
+	// wrong code with attempts left: retry the same code
+	if err := svc.Consume("u", "000000"); !errors.Is(err, verificationcode.ErrCodeMismatch) {
+		t.Fatalf("wrong code = %v, want ErrCodeMismatch", err)
+	}
+	// the mismatch that exhausts the budget destroys the code: request a new one
+	if err := svc.Consume("u", "000000"); !errors.Is(err, verificationcode.ErrNoCode) {
+		t.Fatalf("exhausting wrong code = %v, want ErrNoCode", err)
+	}
+	if err := svc.Consume("u", code); !errors.Is(err, verificationcode.ErrNoCode) {
+		t.Fatalf("correct code after exhaustion = %v, want ErrNoCode", err)
+	}
+}
+
+func TestVerificationCodeService_ConsumeSuccessAndAbsent(t *testing.T) {
+	store := newFakeCodeStore()
+	svc := verificationcode.NewService(store, verificationcode.Opts{})
+
+	if err := svc.Consume("u", "123456"); !errors.Is(err, verificationcode.ErrNoCode) {
+		t.Fatalf("consume with nothing issued = %v, want ErrNoCode", err)
+	}
+	code, _, _ := svc.Generate("u")
+	if err := svc.Consume("u", code); err != nil {
+		t.Fatalf("consume the issued code = %v, want nil", err)
+	}
+	// consumed once: gone
+	if err := svc.Consume("u", code); !errors.Is(err, verificationcode.ErrNoCode) {
+		t.Fatalf("replayed code = %v, want ErrNoCode", err)
 	}
 }
 

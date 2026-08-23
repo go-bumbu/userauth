@@ -3,6 +3,8 @@ package memory
 import (
 	"sync"
 	"time"
+
+	"github.com/go-bumbu/userauth/service/verificationcode"
 )
 
 type codeEntry struct {
@@ -31,32 +33,32 @@ func (s *Store) StoreCode(userID, hash string, expiresAt time.Time) error {
 }
 
 // ConsumeCode atomically checks for a non-expired matching hash and deletes it
-// on success (one-time use). Returns false if absent, expired, or mismatched.
-// Each mismatch counts as a failed attempt; reaching maxAttempts deletes the
-// code.
-func (s *Store) ConsumeCode(userID, hash string, maxAttempts int) (bool, error) {
+// on a match (one-time use). Absent and expired codes report NoCode; a wrong
+// hash costs one attempt and reports Mismatch, or NoCode when the guess
+// exhausts maxAttempts and destroys the code.
+func (s *Store) ConsumeCode(userID, hash string, maxAttempts int) (verificationcode.Outcome, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	entry, ok := s.codes[userID]
 	if !ok {
-		return false, nil
+		return verificationcode.NoCode, nil
 	}
 	if time.Now().After(entry.expiresAt) {
 		delete(s.codes, userID)
-		return false, nil
+		return verificationcode.NoCode, nil
 	}
 	if entry.hash != hash {
 		entry.attempts++
 		if entry.attempts >= maxAttempts {
 			delete(s.codes, userID)
-		} else {
-			s.codes[userID] = entry
+			return verificationcode.NoCode, nil
 		}
-		return false, nil
+		s.codes[userID] = entry
+		return verificationcode.Mismatch, nil
 	}
 	delete(s.codes, userID)
-	return true, nil
+	return verificationcode.Consumed, nil
 }
 
 // PurgeUser deletes the user's outstanding codes held by this Store instance.

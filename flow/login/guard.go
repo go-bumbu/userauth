@@ -53,7 +53,10 @@ func (g ThrottleGuard) Allow(_ *http.Request, loginID, methodID string) (bool, e
 	if err := g.check(); err != nil {
 		return false, err
 	}
-	return g.Throttle.Allow(loginID, guardKey(methodID))
+	// the retry-after is deliberately dropped: on a login path a denial must
+	// stay indistinguishable from a wrong credential
+	allowed, _, err := g.Throttle.Allow(loginID, guardKey(methodID))
+	return allowed, err
 }
 
 func (g ThrottleGuard) Fail(_ *http.Request, loginID, methodID string) error {

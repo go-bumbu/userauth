@@ -10,7 +10,6 @@ package cookie
 
 import (
 	"encoding/gob"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -22,10 +21,6 @@ import (
 func init() {
 	gob.Register(cookieData{})
 }
-
-var ErrRegistrationNotFound = errors.New("no pending registration cookie found")
-var ErrRegistrationExpired = errors.New("pending registration expired")
-var ErrLoginIDMismatch = errors.New("pending registration loginID mismatch")
 
 const defaultCookieName = "_pending_registration"
 
@@ -91,17 +86,17 @@ func (s *Store) Set(_ *http.Request, w http.ResponseWriter, reg register.Registr
 func (s *Store) Get(r *http.Request, loginID string) (register.Registration, error) {
 	c, err := r.Cookie(s.cookieName)
 	if err != nil {
-		return register.Registration{}, ErrRegistrationNotFound
+		return register.Registration{}, fmt.Errorf("%w: no cookie", register.ErrNoPendingRegistration)
 	}
 	var data cookieData
 	if err := s.codec.Decode(s.cookieName, c.Value, &data); err != nil {
-		return register.Registration{}, ErrRegistrationNotFound
+		return register.Registration{}, fmt.Errorf("%w: undecodable cookie", register.ErrNoPendingRegistration)
 	}
 	if data.LoginID != loginID {
-		return register.Registration{}, ErrLoginIDMismatch
+		return register.Registration{}, fmt.Errorf("%w: stored for a different login ID", register.ErrNoPendingRegistration)
 	}
 	if time.Now().After(data.ExpiresAt) {
-		return register.Registration{}, ErrRegistrationExpired
+		return register.Registration{}, fmt.Errorf("%w: expired", register.ErrNoPendingRegistration)
 	}
 	return register.Registration{
 		LoginID:    data.LoginID,

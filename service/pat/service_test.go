@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-bumbu/userauth"
+	"github.com/go-bumbu/userauth/service/cipher"
 	"github.com/go-bumbu/userauth/service/pat"
 	"github.com/go-bumbu/userauth/service/pat/store/memory"
 )
@@ -203,7 +204,7 @@ func TestMintRecoverableStoresEncryptedSecret(t *testing.T) {
 
 func TestMintRecoverableWithoutCipherFails(t *testing.T) {
 	svc, _ := newTestService(t, pat.Opts{})
-	if _, _, err := svc.Mint("u1", "x", nil, nil, pat.Recoverable); !errors.Is(err, pat.ErrNoCipher) {
-		t.Errorf("want ErrNoCipher, got %v", err)
+	if _, _, err := svc.Mint("u1", "x", nil, nil, pat.Recoverable); !errors.Is(err, cipher.ErrNoCipher) {
+		t.Errorf("want cipher.ErrNoCipher, got %v", err)
 	}
 }

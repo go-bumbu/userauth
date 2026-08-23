@@ -12,7 +12,7 @@ func TestThrottle_FreeFailuresAllowed(t *testing.T) {
 	th := &login.Throttle{Store: throttlememory.New()}
 
 	for i := 0; i < login.DefaultFreeFailures; i++ {
-		ok, err := th.Allow("u", "totp")
+		ok, _, err := th.Allow("u", "totp")
 		if err != nil || !ok {
 			t.Fatalf("attempt %d should be allowed: ok=%v err=%v", i+1, ok, err)
 		}
@@ -20,7 +20,7 @@ func TestThrottle_FreeFailuresAllowed(t *testing.T) {
 			t.Fatalf("Fail: %v", err)
 		}
 	}
-	if ok, _ := th.Allow("u", "totp"); ok {
+	if ok, _, _ := th.Allow("u", "totp"); ok {
 		t.Fatal("attempt after free failures should be delayed")
 	}
 }
@@ -31,13 +31,13 @@ func TestThrottle_SuccessResets(t *testing.T) {
 	for i := 0; i < login.DefaultFreeFailures; i++ {
 		_ = th.Fail("u", "totp")
 	}
-	if ok, _ := th.Allow("u", "totp"); ok {
+	if ok, _, _ := th.Allow("u", "totp"); ok {
 		t.Fatal("should be delayed before reset")
 	}
 	if err := th.Success("u", "totp"); err != nil {
 		t.Fatalf("Success: %v", err)
 	}
-	if ok, _ := th.Allow("u", "totp"); !ok {
+	if ok, _, _ := th.Allow("u", "totp"); !ok {
 		t.Fatal("should be allowed after success reset")
 	}
 }
@@ -48,11 +48,11 @@ func TestThrottle_DelayElapses(t *testing.T) {
 	for i := 0; i < login.DefaultFreeFailures; i++ {
 		_ = th.Fail("u", "totp")
 	}
-	if ok, _ := th.Allow("u", "totp"); ok {
+	if ok, _, _ := th.Allow("u", "totp"); ok {
 		t.Fatal("should be delayed right after the failures")
 	}
 	time.Sleep(15 * time.Millisecond)
-	if ok, _ := th.Allow("u", "totp"); !ok {
+	if ok, _, _ := th.Allow("u", "totp"); !ok {
 		t.Fatal("should be allowed after the delay elapsed")
 	}
 }
@@ -63,17 +63,17 @@ func TestThrottle_PerMethodIsolation(t *testing.T) {
 	for i := 0; i < login.DefaultFreeFailures; i++ {
 		_ = th.Fail("u", "totp")
 	}
-	if ok, _ := th.Allow("u", "recovery"); !ok {
+	if ok, _, _ := th.Allow("u", "recovery"); !ok {
 		t.Fatal("failures on totp must not delay recovery")
 	}
-	if ok, _ := th.Allow("other", "totp"); !ok {
+	if ok, _, _ := th.Allow("other", "totp"); !ok {
 		t.Fatal("failures for one user must not delay another")
 	}
 }
 
 func TestThrottle_NoStoreFailsClosed(t *testing.T) {
 	th := &login.Throttle{}
-	if ok, err := th.Allow("u", "totp"); ok || err == nil {
+	if ok, _, err := th.Allow("u", "totp"); ok || err == nil {
 		t.Fatal("throttle without store must fail closed with an error")
 	}
 }
@@ -155,7 +155,7 @@ func TestResendLimiter_SharesStoreWithThrottle(t *testing.T) {
 	l := &login.ResendLimiter{Store: store}
 
 	_ = l.Record("u", "email")
-	if ok, _ := th.Allow("u", "email"); !ok {
+	if ok, _, _ := th.Allow("u", "email"); !ok {
 		t.Fatal("issuance records must not count as verification failures")
 	}
 }

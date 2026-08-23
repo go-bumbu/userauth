@@ -24,9 +24,6 @@ type attemptModel struct {
 
 func (attemptModel) TableName() string { return "login_attempts" }
 
-var ErrAttemptNotFound = errors.New("no login attempt found")
-var ErrAttemptExpired = errors.New("login attempt expired")
-
 // Store is a GORM-backed login attempt store.
 type Store struct {
 	db *gorm.DB
@@ -68,13 +65,13 @@ func (s *Store) Get(_ *http.Request, userID string) (login.Attempt, error) {
 	err := s.db.Where("user_id = ?", userID).First(&m).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return login.Attempt{}, ErrAttemptNotFound
+			return login.Attempt{}, login.ErrNoAttempt
 		}
 		return login.Attempt{}, err
 	}
 	if time.Now().After(m.ExpiresAt) {
 		_ = s.db.Delete(&m).Error
-		return login.Attempt{}, ErrAttemptExpired
+		return login.Attempt{}, fmt.Errorf("%w: expired", login.ErrNoAttempt)
 	}
 	var satisfied []string
 	if m.Satisfied != "" {

@@ -6,10 +6,19 @@
 package cipher
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/go-bumbu/userauth/internal/hashutil"
 )
+
+// ErrNoCipher reports an operation that needs a Secret cipher when none is
+// configured: minting or matching a recoverable token, or decrypting a stored
+// secret written under a key id. It is a misconfiguration, not bad input. It
+// lives here because the cipher vocabulary is shared by service/pat and
+// service/totp — one sentinel, so a consumer's errors.Is works whichever
+// service raised it.
+var ErrNoCipher = errors.New("cipher: no secret cipher configured")
 
 // Secret encrypts and decrypts credential secrets. KeyID identifies which key
 // produced a ciphertext so implementations can rotate keys (new key encrypts,

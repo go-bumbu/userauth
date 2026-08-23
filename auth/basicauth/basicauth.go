@@ -137,7 +137,9 @@ const throttleKey = "basicauth"
 // error is an internal store failure.
 func (auth *AuthHandler) verify(username, plaintext string) (bool, error) {
 	if auth.throttle != nil {
-		allowed, err := auth.throttle.Allow(username, throttleKey)
+		// the retry-after is deliberately dropped: a throttled request must
+		// stay indistinguishable from wrong credentials
+		allowed, _, err := auth.throttle.Allow(username, throttleKey)
 		if err != nil {
 			return false, err
 		}
