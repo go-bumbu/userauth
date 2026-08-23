@@ -3,6 +3,7 @@ package login_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -37,6 +38,15 @@ type captureDeliverer struct {
 func (d *captureDeliverer) Deliver(_ context.Context, _ string, code string, _ time.Time) error {
 	d.code = code
 	return nil
+}
+
+// failingDeliverer simulates a delivery outage for testing error logging.
+type failingDeliverer struct {
+	err error
+}
+
+func (d *failingDeliverer) Deliver(_ context.Context, _ string, _ string, _ time.Time) error {
+	return d.err
 }
 
 // captureLogin records LoginUser calls instead of creating a real session.
@@ -438,10 +448,57 @@ func TestInitiateLogsAMissingVerifiedAddressAtDebug(t *testing.T) {
 	}
 
 	out := buf.String()
+	if len(out) == 0 {
+		t.Fatal("expected log output, got empty buffer")
+	}
 	if !strings.Contains(out, "level=DEBUG") {
 		t.Errorf("expected a DEBUG record, got:\n%s", out)
 	}
+	if !strings.Contains(out, "no verified delivery address") {
+		t.Errorf("expected the DEBUG record about a missing verified address, got:\n%s", out)
+	}
 	if strings.Contains(out, "level=ERROR") {
 		t.Errorf("a user without a verified address is expected, not an error:\n%s", out)
+	}
+}
+
+func TestInitiateLogsGenuineDeliveryFailuresAtError(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	failingErr := errors.New("SMTP connection refused")
+	deliverer := &failingDeliverer{err: failingErr}
+
+	users := &fakeUsers{Users: []fakeUser{
+		// verified address, so recipient resolution succeeds
+		{Id: "u1@example.com", Enabled: true, Email2FA: "u1@example.com", EmailVerified: true},
+	}}
+	f := &login.Flow{
+		Users: users,
+		Methods: []login.Method{login.CodeMethod{
+			MethodID: login.MethodEmail,
+			Issuer:   &recordingIssuer{},
+			Deliver:  deliverer,
+		}},
+		Policy:   login.RequireAny(login.Chain{login.MethodEmail}),
+		Attempts: memory.New(),
+		Session:  &captureLogin{},
+		Logger:   logger,
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/login", nil)
+	if err := f.Initiate(req, "u1@example.com", login.MethodEmail); err != nil {
+		t.Fatalf("Initiate must stay enumeration-safe even for delivery failures, got %v", err)
+	}
+
+	out := buf.String()
+	if len(out) == 0 {
+		t.Fatal("expected log output, got empty buffer")
+	}
+	if !strings.Contains(out, "level=ERROR") {
+		t.Errorf("expected an ERROR record for a genuine failure, got:\n%s", out)
+	}
+	if !strings.Contains(out, "login: initiation failed") {
+		t.Errorf("expected the ERROR message 'login: initiation failed', got:\n%s", out)
 	}
 }
