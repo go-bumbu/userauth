@@ -30,7 +30,8 @@ Notes for editors:
 
 # Sessions
 
-- [ ] session http: implement login/logout handlers
+- [x] session http: implement login/logout handlers
+  Already shipped, and predating the session registry: flow/login/handlers.JSON exposes the login/verify/request-code endpoints, and cookieauth.LogoutHandler(UserLogout, redirect) (auth/cookieauth/logout.go) handles logout. HTTP endpoints over the session registry itself — list, revoke, "log out everywhere else" — are a different concern, recorded as v3 with placement unresolved in docs/agents/features.md.
 - [ ] session admin: allow extra features
 - [ ] No session metadata
   No per-session device / IP / user-agent / last-active tracking; deferred to v2 (metadata phase). UserData.DeviceID is the unfilled hook.
