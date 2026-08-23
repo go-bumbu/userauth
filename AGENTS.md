@@ -19,6 +19,7 @@ read the file that matches your task:
 | Session cookies tightened to `SameSite=Lax` (2026-08-23) | [docs/agents/migration-cookie-samesite.md](docs/agents/migration-cookie-samesite.md) |
 | Anything under `flow/login/` (engine, policies, methods, attempt stores, JSON transport) | [docs/agents/loginflow.md](docs/agents/loginflow.md) |
 | Exporting, matching, or adding errors — the error-handling policy | [docs/agents/errors.md](docs/agents/errors.md) |
+| Upgrading a consumer past the 2026-08-23 error consolidation (removed sentinels, `ConsumeCode`/`Allow` signatures) | [docs/agents/errors.md](docs/agents/errors.md) — "What changed" |
 | "Is X implemented?" — feature status and gaps | [docs/agents/features.md](docs/agents/features.md) |
 | Writing/running tests, `make verify`, coverage, lint | [docs/agents/testing.md](docs/agents/testing.md) |
 | Releases, tagging, versioning | [docs/agents/releasing.md](docs/agents/releasing.md) |
