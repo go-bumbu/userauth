@@ -207,8 +207,10 @@ type CodeMethod struct {
 	Issuer   CodeIssuer
 	Deliver  verificationcode.Deliverer
 	// Recipient resolves the delivery address for a user (e.g. a phone number
-	// for SMS). When nil, the primary email is used, falling back to the login
-	// ID for stores that keep the address there.
+	// for SMS). When nil, the user's verified primary email is used, and a user
+	// without one gets no code. Returning "" means the same thing. To keep the
+	// pre-2026-08-23 behaviour of delivering to the login ID, set this
+	// explicitly: func(u userauth.User) string { return u.LoginID }.
 	Recipient func(userauth.User) string
 }
 
@@ -218,25 +220,51 @@ func (m CodeMethod) Verify(userID, input string) (bool, error) {
 	return m.Verifier.Verify(userID, input)
 }
 
+// errNoRecipient reports that no usable delivery address could be resolved for
+// the user: no verified primary email, and no Recipient hook that returned one.
+//
+// It stays unexported. The only consumer that branches on it is Flow.Initiate,
+// which logs it at Debug — a user with no verified address is an expected state,
+// not a failure — and still returns nil, so the client cannot distinguish it
+// from any other silently-skipped case.
+var errNoRecipient = errors.New("login: no verified delivery address for the user")
+
 // Initiate generates, stores and delivers a fresh code. It implements
 // Initiator; the engine only calls it for known, enabled users. The code is
 // keyed by the canonical user ID; delivery goes to the resolved recipient.
+//
+// The recipient is resolved before the code is generated, deliberately: a fresh
+// code replaces any live one and resets its attempt count, so a user with no
+// deliverable address must not cost them the code they are already holding.
 func (m CodeMethod) Initiate(ctx context.Context, user userauth.User) error {
+	to, err := m.recipient(user)
+	if err != nil {
+		return err
+	}
 	code, expiresAt, err := m.Issuer.Generate(user.ID)
 	if err != nil {
 		return err
 	}
-	return m.Deliver.Deliver(ctx, m.recipient(user), code, expiresAt)
+	return m.Deliver.Deliver(ctx, to, code, expiresAt)
 }
 
-func (m CodeMethod) recipient(user userauth.User) string {
+// recipient resolves the delivery address, or errNoRecipient.
+//
+// Only a *verified* primary email is used. An unverified address is one nobody
+// has proven control of, so delivering a login or second-factor code to it would
+// make the address a credential channel that any path able to set it could
+// redirect. There is deliberately no LoginID fallback: see the migration note.
+func (m CodeMethod) recipient(user userauth.User) (string, error) {
 	if m.Recipient != nil {
-		return m.Recipient(user)
+		if to := m.Recipient(user); to != "" {
+			return to, nil
+		}
+		return "", errNoRecipient
 	}
-	if user.PrimaryEmail != "" {
-		return user.PrimaryEmail
+	if user.PrimaryEmail != "" && user.PrimaryEmailVerified {
+		return user.PrimaryEmail, nil
 	}
-	return user.LoginID
+	return "", errNoRecipient
 }
 
 // EmailCodeMethod wires a CodeMethod for the common email case, using the

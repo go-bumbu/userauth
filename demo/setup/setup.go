@@ -196,17 +196,27 @@ func New(db *gorm.DB, opts Opts) (Stores, error) {
 
 // SeedAccounts are the demo logins Seed creates; the index page copy refers to
 // them, so they must match what the templates advertise.
-var SeedAccounts = []struct{ ID, Pw string }{
-	{"admin", "admin"},
-	{"demo", "demo"},
-	{"admin@example.com", "admin"},
-	{"demo@example.com", "demo"},
+//
+// Email is set only for the email-shaped logins, and is seeded already verified:
+// login.CodeMethod delivers codes only to a verified primary address, so the
+// email-code example would issue nothing without it.
+var SeedAccounts = []struct{ ID, Pw, Email string }{
+	{"admin", "admin", ""},
+	{"demo", "demo", ""},
+	{"admin@example.com", "admin", "admin@example.com"},
+	{"demo@example.com", "demo", "demo@example.com"},
 }
 
 // Seed registers every SeedAccounts login through the registrar.
 func Seed(s Stores) error {
 	for _, a := range SeedAccounts {
-		if err := s.Registrar.Create(a.ID, a.Pw); err != nil {
+		// The literal seed list is the trust decision: accounts with an address are seeded verified.
+		if _, err := s.Registrar.CreateUser(user.Draft{
+			LoginID:              a.ID,
+			Password:             a.Pw,
+			PrimaryEmail:         a.Email,
+			PrimaryEmailVerified: a.Email != "",
+		}); err != nil {
 			return fmt.Errorf("seed user %s: %w", a.ID, err)
 		}
 	}

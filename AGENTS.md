@@ -17,6 +17,7 @@ read the file that matches your task:
 | Upgrading a consumer of the removed `preset` package (2026-08-23) | [docs/agents/migration-remove-preset.md](docs/agents/migration-remove-preset.md) |
 | Upgrading a consumer of the removed `loginid` package (2026-08-23) | [docs/agents/migration-loginid-into-user.md](docs/agents/migration-loginid-into-user.md) |
 | Session cookies tightened to `SameSite=Lax` (2026-08-23) | [docs/agents/migration-cookie-samesite.md](docs/agents/migration-cookie-samesite.md) |
+| Delivered login codes now need a verified primary email (2026-08-23) | [docs/agents/migration-verified-code-recipient.md](docs/agents/migration-verified-code-recipient.md) |
 | Anything under `flow/login/` (engine, policies, methods, attempt stores, JSON transport) | [docs/agents/loginflow.md](docs/agents/loginflow.md) |
 | Exporting, matching, or adding errors — the error-handling policy | [docs/agents/errors.md](docs/agents/errors.md) |
 | Upgrading a consumer past the 2026-08-23 error consolidation (removed sentinels, `ConsumeCode`/`Allow` signatures) | [docs/agents/errors.md](docs/agents/errors.md) — "What changed" |

@@ -1,9 +1,13 @@
 package login_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +38,15 @@ type captureDeliverer struct {
 func (d *captureDeliverer) Deliver(_ context.Context, _ string, code string, _ time.Time) error {
 	d.code = code
 	return nil
+}
+
+// failingDeliverer simulates a delivery outage for testing error logging.
+type failingDeliverer struct {
+	err error
+}
+
+func (d *failingDeliverer) Deliver(_ context.Context, _ string, _ string, _ time.Time) error {
+	return d.err
 }
 
 // captureLogin records LoginUser calls instead of creating a real session.
@@ -215,6 +228,8 @@ func TestFlowEmailPlusTOTP(t *testing.T) {
 	// as first factor, TOTP as second.
 	policy := login.RequireAny(login.Chain{"email", "totp"})
 	f := newFixture(policy)
+	f.users.Users[0].Email2FA = "alice@example.com"
+	f.users.Users[0].EmailVerified = true
 
 	initiate(t, f, "alice", "email")
 	if f.deliverer.code == "" {
@@ -244,6 +259,8 @@ func TestFlowAlternativeChains(t *testing.T) {
 
 	t.Run("email chain completes alone", func(t *testing.T) {
 		f := newFixture(policy)
+		f.users.Users[1].Email2FA = "bob@example.com"
+		f.users.Users[1].EmailVerified = true
 		initiate(t, f, "bob", "email")
 		res := submit(t, f, "bob", "email", f.deliverer.code)
 		if !res.OK || !res.Done {
@@ -265,6 +282,8 @@ func TestFlowInitiate(t *testing.T) {
 
 	t.Run("unknown and disabled users get no code, no error", func(t *testing.T) {
 		f := newFixture(policy)
+		f.users.Users[2].Email2FA = "carol@example.com"
+		f.users.Users[2].EmailVerified = true
 		initiate(t, f, "ghost", "email")
 		initiate(t, f, "carol", "email")
 		if f.deliverer.code != "" {
@@ -274,6 +293,8 @@ func TestFlowInitiate(t *testing.T) {
 
 	t.Run("method not offered by policy gets no code", func(t *testing.T) {
 		f := newFixture(login.RequireAny(login.Chain{"password"}))
+		f.users.Users[1].Email2FA = "bob@example.com"
+		f.users.Users[1].EmailVerified = true
 		initiate(t, f, "bob", "email")
 		if f.deliverer.code != "" {
 			t.Error("no code must be delivered when the policy does not offer email")
@@ -290,6 +311,8 @@ func TestFlowInitiate(t *testing.T) {
 
 	t.Run("resend limiter silently skips issuance", func(t *testing.T) {
 		f := newFixture(policy)
+		f.users.Users[1].Email2FA = "bob@example.com"
+		f.users.Users[1].EmailVerified = true
 		f.flow.Resend = &login.ResendLimiter{Store: throttlememory.New()}
 
 		initiate(t, f, "bob", "email")
@@ -368,5 +391,118 @@ func TestFlowSecondFactorAfter(t *testing.T) {
 	res = submit(t, f, "alice", "totp", totpCode(t))
 	if !res.OK || !res.Done {
 		t.Fatalf("TOTP should complete alice's login, got %+v", res)
+	}
+}
+
+func TestInitiateIsSilentForAUserWithNoVerifiedAddress(t *testing.T) {
+	users := &fakeUsers{Users: []fakeUser{
+		// enabled, has an address, but EmailVerified is deliberately false
+		{Id: "u1@example.com", Enabled: true, Email2FA: "u1@example.com"},
+	}}
+	issuer := &recordingIssuer{}
+	deliverer := &recordingDeliverer{}
+
+	f := &login.Flow{
+		Users: users,
+		Methods: []login.Method{login.CodeMethod{
+			MethodID: login.MethodEmail,
+			Issuer:   issuer,
+			Deliver:  deliverer,
+		}},
+		Policy:   login.RequireAny(login.Chain{login.MethodEmail}),
+		Attempts: memory.New(),
+		Session:  &captureLogin{},
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/login", nil)
+	if err := f.Initiate(req, "u1@example.com", login.MethodEmail); err != nil {
+		t.Fatalf("Initiate must stay enumeration-safe and return nil, got %v", err)
+	}
+	if issuer.calls != 0 {
+		t.Errorf("generated %d codes, want 0", issuer.calls)
+	}
+	if len(deliverer.to) != 0 {
+		t.Errorf("delivered to %v, want no delivery", deliverer.to)
+	}
+}
+
+func TestInitiateLogsAMissingVerifiedAddressAtDebug(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	users := &fakeUsers{Users: []fakeUser{
+		{Id: "u1@example.com", Enabled: true, Email2FA: "u1@example.com"},
+	}}
+	f := &login.Flow{
+		Users: users,
+		Methods: []login.Method{login.CodeMethod{
+			MethodID: login.MethodEmail,
+			Issuer:   &recordingIssuer{},
+			Deliver:  &recordingDeliverer{},
+		}},
+		Policy:   login.RequireAny(login.Chain{login.MethodEmail}),
+		Attempts: memory.New(),
+		Session:  &captureLogin{},
+		Logger:   logger,
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/login", nil)
+	if err := f.Initiate(req, "u1@example.com", login.MethodEmail); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	out := buf.String()
+	if len(out) == 0 {
+		t.Fatal("expected log output, got empty buffer")
+	}
+	if !strings.Contains(out, "level=DEBUG") {
+		t.Errorf("expected a DEBUG record, got:\n%s", out)
+	}
+	if !strings.Contains(out, "no verified delivery address") {
+		t.Errorf("expected the DEBUG record about a missing verified address, got:\n%s", out)
+	}
+	if strings.Contains(out, "level=ERROR") {
+		t.Errorf("a user without a verified address is expected, not an error:\n%s", out)
+	}
+}
+
+func TestInitiateLogsGenuineDeliveryFailuresAtError(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	failingErr := errors.New("SMTP connection refused")
+	deliverer := &failingDeliverer{err: failingErr}
+
+	users := &fakeUsers{Users: []fakeUser{
+		// verified address, so recipient resolution succeeds
+		{Id: "u1@example.com", Enabled: true, Email2FA: "u1@example.com", EmailVerified: true},
+	}}
+	f := &login.Flow{
+		Users: users,
+		Methods: []login.Method{login.CodeMethod{
+			MethodID: login.MethodEmail,
+			Issuer:   &recordingIssuer{},
+			Deliver:  deliverer,
+		}},
+		Policy:   login.RequireAny(login.Chain{login.MethodEmail}),
+		Attempts: memory.New(),
+		Session:  &captureLogin{},
+		Logger:   logger,
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/login", nil)
+	if err := f.Initiate(req, "u1@example.com", login.MethodEmail); err != nil {
+		t.Fatalf("Initiate must stay enumeration-safe even for delivery failures, got %v", err)
+	}
+
+	out := buf.String()
+	if len(out) == 0 {
+		t.Fatal("expected log output, got empty buffer")
+	}
+	if !strings.Contains(out, "level=ERROR") {
+		t.Errorf("expected an ERROR record for a genuine failure, got:\n%s", out)
+	}
+	if !strings.Contains(out, "login: initiation failed") {
+		t.Errorf("expected the ERROR message 'login: initiation failed', got:\n%s", out)
 	}
 }

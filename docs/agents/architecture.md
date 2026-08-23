@@ -446,8 +446,10 @@ Other credential-adjacent paths that deliberately do **not** fire the hook:
 - **`pat.Mint`** — PATs have their own revocation surface and do not affect
   sessions.
 - **`flow/emailchange`, `user.SetPrimaryEmail`, `flow/register`** — an email
-  change does not invalidate the session of the person making it, and
-  registration has no prior session to revoke.
+  change does not invalidate the session of the person making it (though a
+  consumer's profile handler should require re-authentication before allowing
+  the change — see [migration-verified-code-recipient.md](migration-verified-code-recipient.md)),
+  and registration has no prior session to revoke.
 
 The consumer wires it by registering the service in both `user.Opts.OnDelete`
 and `user.Opts.OnCredentialChange` — forgetting either silently loses

@@ -81,7 +81,12 @@ func NewMemoryUsers() (*user.Service, user.Registrar, error) {
 	}
 	reg := user.Registrar{Users: svc, Password: pw}
 	for _, a := range setup.SeedAccounts {
-		if err := reg.Create(a.ID, a.Pw); err != nil {
+		if _, err := reg.CreateUser(user.Draft{
+			LoginID:              a.ID,
+			Password:             a.Pw,
+			PrimaryEmail:         a.Email,
+			PrimaryEmailVerified: a.Email != "",
+		}); err != nil {
 			return nil, user.Registrar{}, fmt.Errorf("seed user %s: %w", a.ID, err)
 		}
 	}

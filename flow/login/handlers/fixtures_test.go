@@ -10,11 +10,12 @@ import (
 // fakeUser is one account in the handlers tests' in-memory fixture. ID ==
 // LoginID, so tests assert on a readable identity.
 type fakeUser struct {
-	Id         string
-	HashPw     string
-	Enabled    bool
-	TOTPSecret string
-	Email2FA   string
+	Id            string
+	HashPw        string
+	Enabled       bool
+	TOTPSecret    string
+	Email2FA      string
+	EmailVerified bool
 }
 
 // fakeUsers is a read-only UserGetter over a static account list — the handlers
@@ -24,7 +25,14 @@ type fakeUsers struct{ Users []fakeUser }
 func (f *fakeUsers) GetUser(id string) (userauth.User, error) {
 	for _, u := range f.Users {
 		if u.Id == id {
-			return userauth.User{ID: u.Id, LoginID: u.Id, HashPw: u.HashPw, Enabled: u.Enabled, PrimaryEmail: u.Email2FA}, nil
+			return userauth.User{
+				ID:                   u.Id,
+				LoginID:              u.Id,
+				HashPw:               u.HashPw,
+				Enabled:              u.Enabled,
+				PrimaryEmail:         u.Email2FA,
+				PrimaryEmailVerified: u.EmailVerified,
+			}, nil
 		}
 	}
 	return userauth.User{}, userauth.ErrUserNotFound

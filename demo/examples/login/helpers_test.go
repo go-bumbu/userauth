@@ -21,7 +21,13 @@ type emailUsers struct{}
 func (emailUsers) GetUser(id string) (userauth.User, error) {
 	switch id {
 	case "admin@example.com", "demo@example.com":
-		return userauth.User{ID: id, LoginID: id, Enabled: true}, nil
+		return userauth.User{
+			ID:                   id,
+			LoginID:              id,
+			PrimaryEmail:         id,
+			PrimaryEmailVerified: true,
+			Enabled:              true,
+		}, nil
 	}
 	return userauth.User{}, userauth.ErrUserNotFound
 }

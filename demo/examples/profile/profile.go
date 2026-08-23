@@ -240,7 +240,14 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request) {
 	a.viewWithMsg(w, r, "Password updated successfully.", "")
 }
 
-// changeEmail updates the user's primary email (which clears its verified flag in the store).
+// changeEmail updates the user's primary email (which clears its verified flag
+// in the store).
+//
+// The current password is required. The primary email is a credential-delivery
+// channel — login.CodeMethod resolves it to send login and second-factor codes —
+// so moving it is a credential change, and possession of the session is not
+// sufficient authority: a stolen cookie would otherwise be enough to redirect
+// the channel permanently. This mirrors changePassword above.
 func (a *app) changeEmail(w http.ResponseWriter, r *http.Request) {
 	ud, err := cookieauth.CtxGetUserData(r)
 	if err != nil {
@@ -253,10 +260,30 @@ func (a *app) changeEmail(w http.ResponseWriter, r *http.Request) {
 		a.viewWithMsg(w, r, "", "Email address is required.")
 		return
 	}
+	current := r.FormValue("current_password")
+	if current == "" {
+		a.viewWithMsg(w, r, "", "Your current password is required to change your email address.")
+		return
+	}
+
+	usr, err := a.users.GetUser(ud.UserId)
+	if err != nil {
+		a.viewWithMsg(w, r, "", "Could not load user.")
+		return
+	}
+	if ok, err := a.pw.Verify(usr, current); err != nil || !ok {
+		if err != nil {
+			// an unusable stored hash is not the user's fault, but they cannot
+			// prove ownership of the account either
+			a.log.Warn("profile: could not verify the current password", "user", usr.ID, "error", err)
+		}
+		a.viewWithMsg(w, r, "", "Current password is incorrect.")
+		return
+	}
 
 	if err := a.users.SetPrimaryEmail(ud.UserId, email); err != nil {
 		a.viewWithMsg(w, r, "", "Could not update email: "+err.Error())
 		return
 	}
-	a.viewWithMsg(w, r, "Email updated successfully.", "")
+	a.viewWithMsg(w, r, "Email updated. It is unverified until you confirm it, and will not receive login codes until then.", "")
 }
