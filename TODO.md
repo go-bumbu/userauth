@@ -50,9 +50,9 @@ Notes for editors:
 # Security
 
 - [ ] No CSRF protection
-  Left entirely to the consumer, with no guidance or helpers.
-- [ ] Session cookies use SameSite=None
-  Both the registry session-id cookie (auth/cookieauth/sidcookie.go) and NewCookieStore (auth/cookieauth/cookiestore.go) set SameSite=None; combined with the profile example's bodyless POST to sessionsRevokeOthers and no CSRF, any site can log a victim out everywhere. Intent is to move both to Lax in the next minor; the //nolint:gosec suppressions stay until then.
+  Left entirely to the consumer, with no guidance or helpers. SameSite=Lax (auth/cookieauth/cookieattrs.go) is now the only mitigation the library provides; it withholds the cookie from cross-site POSTs but is not a substitute for tokens.
+- [x] Session cookies use SameSite=None
+  Fixed: auth/cookieauth/cookieattrs.go is now the single source of truth for Path/HttpOnly/Secure/SameSite, applied by NewCookieStore, NewFsStore (previously gorilla's bare defaults) and the registry session-id cookie alike. Default SameSite=Lax; Cfg.SameSite opts the registry flavour back into None. One //nolint:gosec remains, on the single cookie literal, because G124 cannot prove a non-constant value. See docs/agents/migration-cookie-samesite.md.
 
 # Error handling & observability
 

@@ -484,6 +484,37 @@ is silent config drift. On success the manager puts `UserData` into the request
 context. Stateless stores: `NewFsStore` (filesystem) or `NewCookieStore`
 (client-side), both gorilla/sessions. Registry stores: see **Sessions** above.
 
+### Cookie attribute policy (`auth/cookieauth/cookieattrs.go`)
+
+Changed 2026-08-23. One file owns the browser-visible attributes of every
+session cookie the package issues — `Path: "/"`, `HttpOnly`, `Secure`,
+`SameSite=Lax` — because the two flavours must be indistinguishable in a
+browser, and that only holds if a single place defines what that means. It feeds
+`NewCookieStore`, `NewFsStore` and the registry flavour's hand-built
+session-identifier cookie alike.
+
+- **`SameSite=Lax`, not `None`.** The old `None` was a security bug, not a
+  preference: the library ships no CSRF protection, and its own logout and
+  session-revocation endpoints are bodyless POSTs, so a cookie that travels on
+  cross-site POSTs let any site log a visitor out everywhere. `Lax` still
+  arrives on top-level cross-site navigation, so following a link into the app
+  keeps the user logged in. The rest of the library (`attemptstore/cookie`,
+  `pendingstore/cookie`) was already on `Lax`; `cookieauth` was the outlier.
+- **`Cfg.SameSite` is the registry flavour's escape hatch**, zero value → `Lax`.
+  It exists for parity of *configurability*: a stateless-flavour consumer can
+  already reach these attributes through its `Store.Options`, whereas the
+  registry flavour's cookie is built by the Manager and had no knob at all.
+  Setting it in the stateless flavour is a construction error rather than a
+  silently ignored value, matching how `HashKey`/`BlockKey` are handled.
+- **`NewFsStore` no longer inherits gorilla's bare defaults**, which carried no
+  `HttpOnly`, no `Secure` and no `SameSite` — weaker than either of the two
+  sites the TODO named.
+- **One builder, one literal.** `clearSID` routes through `sidCookie` with a
+  past expiry instead of writing its own literal: a browser only replaces a
+  cookie when the replacement agrees on name, path and domain, so deriving the
+  deletion cookie from the builder is what keeps logout working. It also leaves
+  exactly one `//nolint:gosec` (G124 cannot prove a non-constant `SameSite`).
+
 ## Dependencies
 
 - `gorilla/mux`, `gorilla/sessions`, `gorilla/securecookie` — HTTP + sessions
@@ -494,7 +525,8 @@ context. Stateless stores: `NewFsStore` (filesystem) or `NewCookieStore`
 
 ## Known debt
 
-The 2026-08-18 modular-store split closed the schema-coupling item,
+The 2026-08-23 cookie-attribute change closed the `SameSite=None` item. The
+2026-08-18 modular-store split closed the schema-coupling item,
 `service/user` + `service/password` the same day closed the store-owns-policy,
 password-policy and cost-migration items, and `service/session` closed session
 listing and revocation. Still open: `AttemptStore` leaking HTTP concerns, coarse
