@@ -71,10 +71,11 @@ Flow
   (generate + persist + deliver a code). `CodeMethod` implements it;
   `EmailCodeMethod(codes, deliver)` wires the common email case with
   `VerificationCodeService` as both issuer and verifier. `Flow.Initiate` is
-  enumeration-safe by construction: unknown/disabled users and not-offered
-  methods are silently skipped, delivery failures are logged, not returned.
-  Deliverers should queue and return — synchronous SMTP leaks issuance through
-  response timing.
+  enumeration-safe by construction: unknown/disabled users, not-offered
+  methods, and methods with no verified recipient (see
+  `docs/agents/migration-verified-code-recipient.md`) are silently skipped,
+  delivery failures are logged, not returned. Deliverers should queue and
+  return — synchronous SMTP leaks issuance through response timing.
 - **Issuance is rate limited via `Flow.Resend`** (`*login.ResendLimiter`):
   first code free, then a doubling wait per further request
   (`DefaultResendInterval` 1m up to `DefaultResendMaxWait` 15m, state

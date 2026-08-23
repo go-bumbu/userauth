@@ -45,8 +45,8 @@ check here and in TODO.md — several gaps are known and have a chosen direction
 |---|---|---|
 | TOTP (authenticator app) | Implemented | `service/totp` — enrolment (`Enroll`/`Confirm`/`Pending`/`Disable`), validation (`Verify`, `Opts.Skew`), `otpauth://` URI + `QRPNG`, secrets optionally AES-256-GCM at rest via `Opts.Cipher`. Stores: `store/memory`, `service/totp/store/db`. |
 | Recovery codes | Implemented | `service/recoverycodes` — `Issue` (default 6, bcrypt-hashed, plaintext once), `VerifyRecoveryCode` (single use), `Remaining`, `Clear`. Stores: `store/memory`, `service/recoverycodes/store/db` |
-| Email 2FA | Implemented | `service/verificationcode` — issue/verify; `service/secondfactor/store/db` — per-user enable flag; `service/verificationcode/deliver/smtp` + `deliver/file` — code delivery; consumer wires the service + delivery + frontend. Delivery requires a verified address for email; SMS resolves through Opts/Recipient. |
-| SMS 2FA | Implemented | same shape: `service/verificationcode` for codes, `service/secondfactor/store/db` for the flag; consumer wires delivery + frontend. Delivery requires a verified address for email; SMS resolves through Opts/Recipient. |
+| Email 2FA | Implemented | `service/verificationcode` — issue/verify; `service/secondfactor/store/db` — per-user enable flag; `service/verificationcode/deliver/smtp` + `deliver/file` — code delivery; consumer wires the service + delivery + frontend. Delivery requires a verified primary email address. |
+| SMS 2FA | Implemented | same shape: `service/verificationcode` for codes, `service/secondfactor/store/db` for the flag; consumer wires delivery + frontend. SMS delivery must set `Recipient` (there is no default for it). |
 
 TOTP enrolment ships as a service, not as HTTP handlers: the ceremony is
 session-authenticated self-service, so the transport stays with the consumer —

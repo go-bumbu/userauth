@@ -285,6 +285,7 @@ func (a acceptRecovery) VerifyRecoveryCode(_ string, code string) (bool, error) 
 func emailCodeFixture() (*handlers.JSON, *captureDeliverer, *captureLogin) {
 	users := &fakeUsers{Users: []fakeUser{
 		{Id: "demo@example.com", Enabled: true, Email2FA: "demo@example.com", EmailVerified: true},
+		{Id: "unverified@example.com", Enabled: true, Email2FA: "unverified@example.com", EmailVerified: false},
 	}}
 	deliverer := &captureDeliverer{}
 	session := &captureLogin{}
@@ -325,10 +326,16 @@ func TestEmailCodeLogin(t *testing.T) {
 		j, deliverer, _ := emailCodeFixture()
 		known := postJSON(t, j.RequestCodeHandler(), handlers.RequestCodePayload{User: "demo@example.com"})
 		deliverer.code = ""
+		unverified := postJSON(t, j.RequestCodeHandler(), handlers.RequestCodePayload{User: "unverified@example.com"})
+		deliverer.code = ""
 		unknown := postJSON(t, j.RequestCodeHandler(), handlers.RequestCodePayload{User: "nobody@example.com"})
 		if unknown.Code != known.Code || unknown.Body.String() != known.Body.String() {
 			t.Errorf("responses differ: known=%d %q unknown=%d %q",
 				known.Code, known.Body.String(), unknown.Code, unknown.Body.String())
+		}
+		if unverified.Code != known.Code || unverified.Body.String() != known.Body.String() {
+			t.Errorf("responses differ: known=%d %q unverified=%d %q",
+				known.Code, known.Body.String(), unverified.Code, unverified.Body.String())
 		}
 		if deliverer.code != "" {
 			t.Error("no code must be delivered for an unknown account")

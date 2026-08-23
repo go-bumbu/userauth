@@ -282,6 +282,8 @@ func TestFlowInitiate(t *testing.T) {
 
 	t.Run("unknown and disabled users get no code, no error", func(t *testing.T) {
 		f := newFixture(policy)
+		f.users.Users[2].Email2FA = "carol@example.com"
+		f.users.Users[2].EmailVerified = true
 		initiate(t, f, "ghost", "email")
 		initiate(t, f, "carol", "email")
 		if f.deliverer.code != "" {
@@ -291,6 +293,8 @@ func TestFlowInitiate(t *testing.T) {
 
 	t.Run("method not offered by policy gets no code", func(t *testing.T) {
 		f := newFixture(login.RequireAny(login.Chain{"password"}))
+		f.users.Users[1].Email2FA = "bob@example.com"
+		f.users.Users[1].EmailVerified = true
 		initiate(t, f, "bob", "email")
 		if f.deliverer.code != "" {
 			t.Error("no code must be delivered when the policy does not offer email")

@@ -210,6 +210,7 @@ var SeedAccounts = []struct{ ID, Pw, Email string }{
 // Seed registers every SeedAccounts login through the registrar.
 func Seed(s Stores) error {
 	for _, a := range SeedAccounts {
+		// The literal seed list is the trust decision: accounts with an address are seeded verified.
 		if _, err := s.Registrar.CreateUser(user.Draft{
 			LoginID:              a.ID,
 			Password:             a.Pw,

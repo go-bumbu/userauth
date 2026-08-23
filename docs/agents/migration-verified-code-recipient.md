@@ -32,9 +32,22 @@ enough to turn a transient compromise into a durable credential.
 until the address is verified. Check for affected users:
 
 ```sql
+-- Users with an unverified address:
 SELECT COUNT(*) FROM user_models
 WHERE primary_email <> '' AND primary_email_verified = 0;
+
+-- Users with no address at all (relied on the removed LoginID fallback):
+SELECT COUNT(*) FROM user_models
+WHERE primary_email = '';
 ```
+
+**If email is a user's only enrolled second factor, they cannot complete login
+at all** until the address is verified or a `Recipient` hook is set. The flow
+offers email as a required second factor (availability comes from
+`service/secondfactor`, which knows nothing about verification), but delivery
+resolves no recipient, so the login never reaches Done. This fail-closed
+behaviour is deliberate and correct: making availability depend on verification
+would be a second-factor bypass.
 
 Options, in order of preference:
 
